@@ -44,3 +44,7 @@ class PlatformBackend(ABC):
     @abstractmethod
     def fullscreen_app_active(self) -> bool:
         """True when a fullscreen app/game covers the primary monitor."""
+
+    def shift_held(self) -> bool:
+        """True when the Shift key is held (used at startup to enter safe mode)."""
+        return False

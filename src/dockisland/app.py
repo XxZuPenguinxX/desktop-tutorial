@@ -8,27 +8,48 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 
 from .bridge import Bridge
+from .config import Config
+from .configservice import ConfigService
 from .paths import qml_dir
 from .platform import PlatformBackend
+from .theme import ThemeTokens
 
 log = logging.getLogger(__name__)
 
 
-def build_engine(app: QGuiApplication, backend: PlatformBackend) -> tuple[QQmlApplicationEngine, Bridge]:
+class Services:
+    """Keeps everything alive for the engine's lifetime."""
+
+    def __init__(self, engine, bridge, theme, cfgsvc):
+        self.engine, self.bridge, self.theme, self.cfgsvc = engine, bridge, theme, cfgsvc
+
+
+def build_engine(app: QGuiApplication, backend: PlatformBackend, config: Config,
+                 safe_mode: bool = False) -> Services:
     engine = QQmlApplicationEngine()
     engine.addImportPath(str(qml_dir()))
-    bridge = Bridge(backend)
-    engine.rootContext().setContextProperty("bridge", bridge)
+    theme = ThemeTokens(config)
+    bridge = Bridge(backend, config, safe_mode)
+    cfgsvc = ConfigService(config)
+
+    def on_changed() -> None:
+        theme.refresh()
+        bridge.config_changed()
+
+    cfgsvc.changed.connect(on_changed)
+    ctx = engine.rootContext()
+    ctx.setContextProperty("Theme", theme)
+    ctx.setContextProperty("bridge", bridge)
     engine.load(QUrl.fromLocalFile(str(qml_dir() / "Main.qml")))
     if not engine.rootObjects():
         raise RuntimeError("QML failed to load (see log)")
-    return engine, bridge
+    return Services(engine, bridge, theme, cfgsvc)
 
 
-def run(backend: PlatformBackend) -> int:
+def run(backend: PlatformBackend, config: Config, safe_mode: bool = False) -> int:
     app = QGuiApplication(sys.argv)
     app.setApplicationName("DockIsland")
-    engine, bridge = build_engine(app, backend)
-    bridge.start()
-    log.info("started with backend=%s", backend.name)
+    svc = build_engine(app, backend, config, safe_mode)
+    svc.bridge.start()
+    log.info("started with backend=%s safe=%s", backend.name, safe_mode)
     return app.exec()

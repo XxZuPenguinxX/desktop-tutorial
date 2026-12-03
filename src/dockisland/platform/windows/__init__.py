@@ -57,6 +57,10 @@ user32.MonitorFromWindow.restype = wintypes.HMONITOR
 kernel32.GetSystemPowerStatus.argtypes = [ctypes.POINTER(SYSTEM_POWER_STATUS)]
 kernel32.GetSystemPowerStatus.restype = wintypes.BOOL
 
+user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
+user32.GetAsyncKeyState.restype = ctypes.c_short
+VK_SHIFT = 0x10
+
 GWL_STYLE = -16
 WS_CAPTION = 0x00C00000
 MONITOR_DEFAULTTONEAREST = 2
@@ -115,3 +119,6 @@ class WindowsBackend(PlatformBackend):
         has_caption = bool(user32.GetWindowLongW(hwnd, GWL_STYLE) & WS_CAPTION)
         # Desktop/shell windows also cover the screen; refined in 2C (class-name exclusions)
         return covers and not has_caption
+
+    def shift_held(self) -> bool:
+        return bool(user32.GetAsyncKeyState(VK_SHIFT) & 0x8000)

@@ -15,6 +15,7 @@ class FakeBackend(PlatformBackend):
         ]
         self._battery: Optional[Battery] = Battery(80, False)
         self._fullscreen = False
+        self._shift = False
 
     # test hooks
     def set_monitors(self, monitors: list[Monitor]) -> None:
@@ -26,6 +27,9 @@ class FakeBackend(PlatformBackend):
     def set_fullscreen(self, value: bool) -> None:
         self._fullscreen = value
 
+    def set_shift(self, value: bool) -> None:
+        self._shift = value
+
     # interface
     def monitors(self) -> list[Monitor]:
         return list(self._monitors)
@@ -35,3 +39,6 @@ class FakeBackend(PlatformBackend):
 
     def fullscreen_app_active(self) -> bool:
         return self._fullscreen
+
+    def shift_held(self) -> bool:
+        return self._shift
