@@ -6,6 +6,11 @@ from pathlib import Path
 
 
 def data_dir() -> Path:
+    override = os.environ.get("DOCKISLAND_DATA_DIR")  # tests and portable use
+    if override:
+        d = Path(override)
+        d.mkdir(parents=True, exist_ok=True)
+        return d
     if sys.platform == "win32":
         base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
     else:

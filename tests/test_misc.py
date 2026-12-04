@@ -21,7 +21,7 @@ def test_sanitize_removes_home(tmp_path, monkeypatch):
 
 
 def test_diagnose_bundle(tmp_path, monkeypatch):
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("DOCKISLAND_DATA_DIR", str(tmp_path / "state"))
     cfg = tmp_path / "config.json"
     cfg.write_text(json.dumps({"version": 1}))
     z = create_bundle(FakeBackend(), cfg, tmp_path / "out")

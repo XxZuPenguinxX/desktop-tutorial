@@ -28,7 +28,8 @@ def main(argv: list[str] | None = None) -> int:
     setup_logging(args.debug)
     crash.enable_faulthandler()
     log = logging.getLogger(__name__)
-    if sys.platform == "win32" and os.environ.get("QT_QPA_PLATFORM") == "offscreen":
+    if (sys.platform == "win32" and os.environ.get("QT_QPA_PLATFORM") == "offscreen"
+            and not os.environ.get("DOCKISLAND_ALLOW_OFFSCREEN")):
         # leaked from tools\\test.cmd in the same console: the island would draw on an invisible screen
         log.warning("QT_QPA_PLATFORM=offscreen is set; ignoring it so the island is visible")
         os.environ.pop("QT_QPA_PLATFORM")

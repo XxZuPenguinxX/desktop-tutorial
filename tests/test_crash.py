@@ -23,7 +23,7 @@ def qapp():
 
 
 def test_report_file_is_sanitized_and_dialog_throttled(tmp_path, monkeypatch):
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    monkeypatch.setenv("DOCKISLAND_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("DOCKISLAND_NO_DIALOG", "1")
     monkeypatch.setattr(crash, "_reported", False)
     try:
@@ -38,14 +38,14 @@ def test_report_file_is_sanitized_and_dialog_throttled(tmp_path, monkeypatch):
 
 
 def test_ctrl_c_is_not_a_crash(tmp_path, monkeypatch):
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    monkeypatch.setenv("DOCKISLAND_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("DOCKISLAND_NO_DIALOG", "1")
     monkeypatch.setattr(crash, "_reported", False)
     from dockisland.log import setup_logging
 
     setup_logging()
     sys.excepthook(KeyboardInterrupt, KeyboardInterrupt(), None)
-    crashes = tmp_path / "DockIsland" / "crashes"
+    crashes = tmp_path / "crashes"
     assert not crashes.exists() or not list(crashes.glob("*.txt"))
 
 
@@ -58,7 +58,7 @@ def test_crash_dialog_has_vietnamese_buttons(qapp, tmp_path):
 
 
 def test_bug_report_bundle_and_template(tmp_path, monkeypatch):
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("DOCKISLAND_DATA_DIR", str(tmp_path / "state"))
     zpath, template = create_report(FakeBackend(), tmp_path / "config.json", tmp_path / "out")
     assert zpath.exists() and zpath.name in template and "Thấy gì" in template
 
@@ -68,11 +68,12 @@ def test_tray_skipped_when_unavailable(qapp):
 
 
 def test_simulated_crash_leaves_journal_and_next_start_recovers(tmp_path):
-    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", XDG_STATE_HOME=str(tmp_path), DOCKISLAND_NO_DIALOG="1")
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", DOCKISLAND_DATA_DIR=str(tmp_path), DOCKISLAND_NO_DIALOG="1",
+               DOCKISLAND_ALLOW_OFFSCREEN="1")
     cmd = [sys.executable, "-m", "dockisland", "--fake", "--simulate-crash"]
     r = subprocess.run(cmd, env=env, timeout=40)
     assert r.returncode == 99                                      # died abruptly, no cleanup ran
-    jpath = tmp_path / "DockIsland" / "undo_journal.json"
+    jpath = tmp_path / "undo_journal.json"
     assert len(Journal(jpath).pending()) == 1
     # the next start undoes it before doing anything else
     assert recover(Journal(jpath), FakeBackend().undo) == 1
