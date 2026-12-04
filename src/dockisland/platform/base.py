@@ -1,0 +1,50 @@
+"""Platform interface. All OS access goes through this; QML never sees it directly."""
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from typing import Optional
+
+
+@dataclass(frozen=True)
+class Rect:
+    x: int
+    y: int
+    w: int
+    h: int
+
+
+@dataclass(frozen=True)
+class Monitor:
+    id: str
+    geometry: Rect          # full monitor, physical pixels
+    work_area: Rect         # excluding taskbar/appbars, physical pixels
+    scale: float            # 1.0 = 100%, 1.25 = 125%
+    primary: bool
+
+
+@dataclass(frozen=True)
+class Battery:
+    percent: int            # 0-100
+    charging: bool
+
+
+class PlatformBackend(ABC):
+    """Everything the app needs from the OS. Phase 1A: read-only queries only."""
+
+    name: str = "base"
+
+    @abstractmethod
+    def monitors(self) -> list[Monitor]: ...
+
+    @abstractmethod
+    def battery(self) -> Optional[Battery]:
+        """None when there is no battery (desktop PC)."""
+
+    @abstractmethod
+    def fullscreen_app_active(self) -> bool:
+        """True when a fullscreen app/game covers the primary monitor."""
+
+    def shift_held(self) -> bool:
+        """True when the Shift key is held (used at startup to enter safe mode)."""
+        return False
