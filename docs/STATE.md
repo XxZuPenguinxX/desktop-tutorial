@@ -27,7 +27,7 @@ multi-monitor handling. Spike 0 result on the real machine decides PySide6 vs C#
 - `tools\restore_taskbar.cmd` untested on real Windows: test in the VM first.
 
 ## 1B results on real machine (Windows 11, D:\Desktop-tutorial)
-- 21 passed. spike0 (30 s, real backend): RAM max 70 MB, CPU avg 0.00% -> both targets OK. No C# needed so far.
+- 21 passed. spike0 first run (70 MB, 0% CPU) is INVALID: QT_QPA_PLATFORM=offscreen leaked from test.cmd in the same cmd window. Re-measure after the fix.
 - Fixed after: spurious "config changed on disk" at startup; dependency trimmed to PySide6-Essentials (smaller install).
 
 ## 1B things to verify on Windows
@@ -36,6 +36,10 @@ multi-monitor handling. Spike 0 result on the real machine decides PySide6 vs C#
 - Edit `%LOCALAPPDATA%\DockIsland\config.json` while running (e.g. theme.mode = "light"): island updates live.
 - `tools\diagnose.cmd` : zip appears in `%LOCALAPPDATA%\DockIsland`, no username inside.
 - Vietnamese diacritics render in the expanded date line (click island).
+
+## Lessons
+- In .cmd files always use `setlocal`/`endlocal` around `set` (test.cmd leaked QT_QPA_PLATFORM=offscreen => invisible island).
+- Fullscreen detection uses SHQueryUserNotificationState (QUNS 2/3/4); verified on real machine: Firefox fullscreen video => 2.
 
 ## Backlog
 (empty)

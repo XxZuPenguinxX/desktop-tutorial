@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
+import sys
 from pathlib import Path
 
 from . import __version__
@@ -22,6 +24,10 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
     setup_logging(args.debug)
     log = logging.getLogger(__name__)
+    if sys.platform == "win32" and os.environ.get("QT_QPA_PLATFORM") == "offscreen":
+        # leaked from tools\\test.cmd in the same console: the island would draw on an invisible screen
+        log.warning("QT_QPA_PLATFORM=offscreen is set; ignoring it so the island is visible")
+        os.environ.pop("QT_QPA_PLATFORM")
     backend = get_backend(fake=args.fake)
     config_path = args.config or (data_dir() / "config.json")
 
