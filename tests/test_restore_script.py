@@ -9,12 +9,18 @@ from pathlib import Path
 
 import pytest
 
-PS = shutil.which("pwsh") or shutil.which("powershell")
+# Every PowerShell present: PowerShell 7 (pwsh) and, on Windows, the built-in 5.1 that restore_taskbar.cmd really uses.
+SHELLS = [p for p in (shutil.which("pwsh"), shutil.which("powershell")) if p]
 SCRIPT = Path(__file__).resolve().parent.parent / "tools" / "restore_taskbar.ps1"
-pytestmark = pytest.mark.skipif(PS is None, reason="no PowerShell available")
+pytestmark = pytest.mark.skipif(not SHELLS, reason="no PowerShell available")
 
 
-def run_script(data_dir: Path, *opts: str, stdin: str | None = None):
+@pytest.fixture(params=SHELLS, ids=lambda p: Path(p).stem, autouse=True)
+def PS(request):
+    return request.param
+
+
+def run_script(PS: str, data_dir: Path, *opts: str, stdin: str | None = None):
     env = dict(os.environ, DOCKISLAND_DATA_DIR=str(data_dir), DOCKISLAND_RESTORE_DRYRUN="1")
     return subprocess.run([PS, "-NoProfile", "-File", str(SCRIPT), *opts], env=env, input=stdin,
                           capture_output=True, text=True, timeout=60)
@@ -29,59 +35,59 @@ def write_journal(d: Path, entries, bom=False):
     (d / "undo_journal.json").write_bytes((b"\xef\xbb\xbf" if bom else b"") + text.encode())
 
 
-def test_no_journal(tmp_path):
-    r = run_script(tmp_path)
+def test_no_journal(PS, tmp_path):
+    r = run_script(PS, tmp_path)
     assert r.returncode == 0, r.stdout + r.stderr
     assert "nothing to undo" in r.stdout
 
 
 @pytest.mark.parametrize("bom", [False, True])
-def test_single_entry_is_undone_and_journal_cleared(tmp_path, bom):
+def test_single_entry_is_undone_and_journal_cleared(PS, tmp_path, bom):
     # a one-element JSON array is the classic ConvertFrom-Json pitfall (it unrolls to a bare object)
     write_journal(tmp_path, [entry("taskbar_autohide", original=2)], bom=bom)
-    r = run_script(tmp_path)
+    r = run_script(PS, tmp_path)
     assert r.returncode == 0, r.stdout + r.stderr
     assert "restored to 2" in r.stdout
     assert not (tmp_path / "undo_journal.json").exists()
 
 
-def test_two_entries_newest_first(tmp_path):
+def test_two_entries_newest_first(PS, tmp_path):
     write_journal(tmp_path, [entry("taskbar_autohide", original=2), entry("taskbar_autohide", original=3)])
-    r = run_script(tmp_path)
+    r = run_script(PS, tmp_path)
     assert r.returncode == 0, r.stdout + r.stderr
     assert r.stdout.index("restored to 3") < r.stdout.index("restored to 2")
     assert not (tmp_path / "undo_journal.json").exists()
 
 
-def test_unknown_entry_keeps_the_whole_journal(tmp_path):
+def test_unknown_entry_keeps_the_whole_journal(PS, tmp_path):
     entries = [entry("taskbar_autohide", original=2), entry("something_new", x=1)]
     write_journal(tmp_path, entries)
-    r = run_script(tmp_path)
+    r = run_script(PS, tmp_path)
     assert r.returncode == 2
     assert "journal kept" in r.stdout
     assert json.loads((tmp_path / "undo_journal.json").read_text()) == entries   # untouched, nothing lost
 
 
-def test_unreadable_journal_is_left_alone(tmp_path):
+def test_unreadable_journal_is_left_alone(PS, tmp_path):
     (tmp_path / "undo_journal.json").write_text("{ not json")
-    r = run_script(tmp_path)
+    r = run_script(PS, tmp_path)
     assert r.returncode == 2
     assert (tmp_path / "undo_journal.json").read_text() == "{ not json"
 
 
-def test_confirm_declined_changes_nothing(tmp_path):
+def test_confirm_declined_changes_nothing(PS, tmp_path):
     write_journal(tmp_path, [entry("taskbar_autohide", original=2)])
-    r = run_script(tmp_path, "confirm", stdin="n\n")
+    r = run_script(PS, tmp_path, "confirm", stdin="n\n")
     assert r.returncode == 1 and "Cancelled" in r.stdout
     assert (tmp_path / "undo_journal.json").exists()
 
 
-def test_confirm_accepted_runs(tmp_path):
-    r = run_script(tmp_path, "confirm", stdin="y\n")
+def test_confirm_accepted_runs(PS, tmp_path):
+    r = run_script(PS, tmp_path, "confirm", stdin="y\n")
     assert r.returncode == 0, r.stdout + r.stderr
 
 
-def test_process_pattern_matches_the_app_but_not_the_script_itself():
+def test_process_pattern_matches_the_app_but_not_the_script_itself():  # pure regex, runs once per shell
     pattern = re.search(r"\$cmdPattern = '([^']+)'", SCRIPT.read_text()).group(1)
     pat = re.compile(pattern)
     app = r'"D:\Desktop-tutorial\.venv\Scripts\python.exe" -m dockisland --wait-for-instance 8'
