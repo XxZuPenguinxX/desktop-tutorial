@@ -53,7 +53,7 @@ def spawn_dialog(report: Path) -> None:
     flags = 0
     if sys.platform == "win32":
         flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP  # type: ignore[attr-defined]
-    subprocess.Popen([sys.executable, "-m", "dockisland.crashdialog", str(report)],  # noqa: S603
+    subprocess.Popen([sys.executable, "-m", "dockisland.crashdialog", str(report), str(os.getpid())],  # noqa: S603
                      creationflags=flags, close_fds=True)
 
 

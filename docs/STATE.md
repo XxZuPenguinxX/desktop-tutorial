@@ -1,6 +1,15 @@
 # STATE (handoff between sessions)
 
 ## Done
+- Review fixes (after 2A, from an external code review; each point was checked against the code first):
+  emergency script rewritten as `tools/restore_taskbar.ps1` (no longer matches itself, never deletes the journal unless
+  every entry was undone, `confirm` prompt for the shortcut, tested with real PowerShell in dry-run mode);
+  single instance (`lock.py`, lock dies with the process, `dockisland.pid`, `--wait-for-instance` for Restart and the
+  crash dialog, which now stops the crashed process first); journal under a cross-process lock + strict rewrite +
+  `.corrupt` copy + BOM tolerant; config value ranges (enum / `#RRGGBB` / clamp, NaN rejected), cached `get()`,
+  `.bak` never overwritten by a broken file, broken file kept as `.corrupt`, migration guard, BOM tolerant;
+  bridge no longer polls everything every second (clock on the minute boundary, battery 15 s, fullscreen 1 s);
+  restart keeps `--fake`; CI on windows-latest (`.github/workflows/tests.yml`). 72 tests (+1 Windows-only).
 - 2A: island placement (`placement.py`: pick_screen / compute_position / IslandPlacer, debounced re-place on screen
   add/remove/DPI change), config `island.monitor` ("primary" | "1".."n" left-to-right | screen name) and
   `island.top_margin` (px, default 8), Win32 via ctypes in `platform/windows/winapi.py` (argtypes/restype everywhere,
@@ -19,20 +28,40 @@
 - Phase 1A never changes the taskbar, work area, or registry.
 
 ## How to run (Windows)
-1. `git pull`, checkout `phase-1a`
+1. `git fetch`, then `git checkout phase-2a` and `git pull` (after the PRs are merged: `main`)
 2. `tools\setup_dev.cmd` (creates .venv, installs deps)
-3. `tools\test.cmd` (expect: 21 passed)
-4. `tools\run.cmd --fake` then `tools\run.cmd` (real Windows backend, still read-only)
+3. `tools\test.cmd` (expect: 73 passed, 0 skipped)
+4. `tools\run.cmd --fake` then `tools\run.cmd` (real Windows backend)
 
 ## Next: 2B
 AppBar (reserve work area), watchdog with heartbeat, rescue hotkey, TaskbarCreated, crash-loop -> safe mode.
 Test in the VM FIRST (can break taskbar/work area).
 
+## Rules (do not break these)
+- Journal: `record()` BEFORE the change, and if it raises, do NOT make the change. Undo handlers are idempotent
+  (several actors may replay an entry). A failed undo keeps its entry; nobody deletes the whole file. Writers go through
+  `Journal` (cross-process lock); the watchdog (2B) may read and undo, and clears through the same class.
+- Only one DockIsland per user (`SingleInstance`). Anything that starts another copy must pass `--wait-for-instance`.
+- 2B and MyDockFinder: this machine's taskbar is auto-hidden by MyDockFinder (work area == monitor). DockIsland must only
+  journal/restore taskbar state it changed itself; if auto-hide is already on, treat it as managed by another tool and do not
+  toggle it. The island is not an AppBar yet, so it overlaps maximized windows; AppBar vs MyDockFinder's work area is the
+  main 2B risk, test in the VM first.
+- Power use: no 1 s polling for things that change rarely. Fullscreen is still polled each second until 2C (event hook).
+
 ## Known issues / to verify on Windows
 - Window is a plain frameless tool window, NOT an AppBar yet (2B).
-- Fullscreen detection is basic (may flag the desktop/shell window); refined in 2C.
+- Fullscreen: SHQueryUserNotificationState polled every second; replaced by an event hook in 2C.
 - Transparent background on Windows (D3D11) unverified: if the pill has a black/white box, report it.
-- `tools\restore_taskbar.cmd` untested on real Windows: test in the VM first.
+- `restore_taskbar.ps1`: journal logic is tested (dry run); killing processes, the registry write and the Explorer restart
+  are NOT tested on real Windows. Try it in the VM first: `tools\restore_taskbar.cmd confirm`, then with the app running.
+- Windows-only code paths of `lock.py` (msvcrt) are exercised by CI on windows-latest, not locally.
+
+## Review fixes: things to verify on Windows
+- `tools\test.cmd`: 73 passed (the restore-script tests run against the real Windows PowerShell 5.1).
+- Run `tools\run.cmd`, then in a second cmd window run it again, then `echo %ERRORLEVEL%`: the second exits at once with 3 and one island stays.
+- Island right-click -> "Khởi động lại": exactly one island afterwards (the new copy waits for the old one to exit).
+- In `%LOCALAPPDATA%\DockIsland\config.json` put `{"version":1,"theme":{"mode":"banana","accent":"red"}}`: island stays dark, log shows "is invalid, using default".
+- VM only: `tools\restore_taskbar.cmd` while the island runs: island closes, Explorer restarts, journal untouched when empty.
 
 ## 2A things to verify on Windows
 - Log has `island placed on <screen> at (x,y) ... dpr=...` and `overlay: hwnd=... TOOLWINDOW=True NOACTIVATE=True TOPMOST=True`.

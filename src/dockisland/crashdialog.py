@@ -1,6 +1,8 @@
 """Tiny separate process: shown when the main app crashed. Usage: python -m dockisland.crashdialog <report>"""
 from __future__ import annotations
 
+import os
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -16,7 +18,18 @@ from .platform import get_backend
 from .report import run_report
 
 
-def build_dialog(report: Path, lang: str) -> QDialog:
+def stop_crashed_app(pid: int | None) -> None:
+    """The crashed process may still be running (an exception in a Qt slot does not end it). Only one
+    DockIsland may run, so stop it before starting the new one."""
+    if not pid or pid == os.getpid():
+        return
+    try:
+        os.kill(pid, signal.SIGTERM)  # TerminateProcess on Windows
+    except OSError:
+        pass  # already gone
+
+
+def build_dialog(report: Path, lang: str, crashed_pid: int | None = None) -> QDialog:
     dlg = QDialog()
     dlg.setWindowTitle("DockIsland")
     lay = QVBoxLayout(dlg)
@@ -32,7 +45,8 @@ def build_dialog(report: Path, lang: str) -> QDialog:
         return b
 
     def restart(safe: bool) -> None:
-        args = [sys.executable, "-m", "dockisland"] + (["--safe"] if safe else [])
+        stop_crashed_app(crashed_pid)
+        args = [sys.executable, "-m", "dockisland", "--wait-for-instance", "8"] + (["--safe"] if safe else [])
         subprocess.Popen(args, close_fds=True)  # noqa: S603
         dlg.accept()
 
@@ -46,10 +60,11 @@ def build_dialog(report: Path, lang: str) -> QDialog:
 
 def main() -> int:
     report = Path(sys.argv[1]) if len(sys.argv) > 1 else data_dir() / "crashes"
+    crashed_pid = int(sys.argv[2]) if len(sys.argv) > 2 and sys.argv[2].isdigit() else None
     cfg = Config(data_dir() / "config.json", read_only=True)
     cfg.load()
     app = QApplication(sys.argv)
-    dlg = build_dialog(report, cfg.get("language"))
+    dlg = build_dialog(report, cfg.get("language"), crashed_pid)
     dlg.show()
     return app.exec()
 

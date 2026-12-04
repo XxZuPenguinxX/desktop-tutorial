@@ -3,11 +3,23 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
+from PySide6.QtCore import Property, QObject, Qt, QTimer, Signal, Slot
 
 from . import i18n
 from .config import Config
 from .platform.base import PlatformBackend
+
+
+BATTERY_POLL_MS = 15_000
+FULLSCREEN_POLL_MS = 1_000
+
+
+def ms_until_next_tick(now: datetime, per_second: bool) -> int:
+    """Milliseconds until the clock text can change (+10 ms so we land after the boundary)."""
+    into = now.microsecond // 1000
+    if per_second:
+        return max(10, 1000 - into + 10)
+    return max(10, (60 - now.second) * 1000 - into + 10)
 
 
 class Bridge(QObject):
@@ -28,9 +40,20 @@ class Bridge(QObject):
         self._battery_percent = -1
         self._battery_charging = False
         self._fullscreen = False
-        self._timer = QTimer(self)
-        self._timer.setInterval(1000)
-        self._timer.timeout.connect(self.refresh)
+        self._running = False
+        # No single 1 s poll: each thing ticks only as often as it can change.
+        self._clock_timer = QTimer(self)          # next minute boundary (next second with show_seconds)
+        self._clock_timer.setSingleShot(True)
+        self._clock_timer.setTimerType(Qt.TimerType.PreciseTimer)  # coarse timers may fire seconds early
+        self._clock_timer.timeout.connect(self._tick_clock)
+        self._battery_timer = QTimer(self)
+        self._battery_timer.setInterval(BATTERY_POLL_MS)
+        self._battery_timer.timeout.connect(self._tick_battery)
+        # Fullscreen is polled every second until 2C replaces it with a foreground-window event hook.
+        # It also keeps the Python interpreter waking up, which is what lets the Ctrl+C handler run.
+        self._fs_timer = QTimer(self)
+        self._fs_timer.setInterval(FULLSCREEN_POLL_MS)
+        self._fs_timer.timeout.connect(self._tick_fullscreen)
         self.refresh()
 
     @Slot()
@@ -38,7 +61,10 @@ class Bridge(QObject):
         self.menuRequested.emit()
 
     def start(self) -> None:
-        self._timer.start()
+        self._running = True
+        self._schedule_clock()
+        self._battery_timer.start()
+        self._fs_timer.start()
 
     def config_changed(self) -> None:
         self._clock = ""  # force re-format
@@ -46,6 +72,15 @@ class Bridge(QObject):
         self.settingsChanged.emit()
 
     def refresh(self) -> None:
+        """Update everything now (startup, config change, tests). Timers call the _tick_* parts."""
+        self._tick_clock()
+        self._tick_battery()
+        self._tick_fullscreen()
+
+    def _schedule_clock(self) -> None:
+        self._clock_timer.start(ms_until_next_tick(datetime.now(), bool(self._cfg.get("island.show_seconds"))))
+
+    def _tick_clock(self) -> None:
         now = datetime.now()
         fmt = ("%H:%M" if self._cfg.get("island.clock_24h") else "%I:%M %p")
         if self._cfg.get("island.show_seconds"):
@@ -55,11 +90,17 @@ class Bridge(QObject):
             self._clock = clock
             self._date = i18n.format_date(now, self._cfg.get("language"))
             self.clockChanged.emit()
+        if self._running:
+            self._schedule_clock()  # also picks up a changed show_seconds
+
+    def _tick_battery(self) -> None:
         b = self._backend.battery()
         pct, chg = (b.percent, b.charging) if b else (-1, False)
         if (pct, chg) != (self._battery_percent, self._battery_charging):
             self._battery_percent, self._battery_charging = pct, chg
             self.batteryChanged.emit()
+
+    def _tick_fullscreen(self) -> None:
         fs = self._backend.fullscreen_app_active()
         if fs != self._fullscreen:
             self._fullscreen = fs

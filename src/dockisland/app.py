@@ -59,11 +59,33 @@ def build_engine(app: QGuiApplication, backend: PlatformBackend, config: Config,
     return Services(engine, bridge, theme, cfgsvc)
 
 
-def spawn_self(argv: list[str], safe: bool) -> None:
+def build_spawn_args(argv: list[str], safe: bool, fake: bool, wait: float = 8.0) -> list[str]:
+    """Command line for a fresh copy. The new process waits (up to `wait` s) for this one to release the
+    single-instance lock. --fake is kept even if argv lost it: a fake session must never restart as the real one."""
+    keep: list[str] = []
+    skip_next = False
+    for a in argv:
+        if skip_next:
+            skip_next = False
+            continue
+        if a in ("--safe", "--simulate-crash", "--fake"):
+            continue
+        if a == "--wait-for-instance":
+            skip_next = True
+            continue
+        if a.startswith("--wait-for-instance="):
+            continue
+        keep.append(a)
+    if fake:
+        keep.append("--fake")
+    if safe:
+        keep.append("--safe")
+    return [sys.executable, "-m", "dockisland", *keep, "--wait-for-instance", str(wait)]
+
+
+def spawn_self(argv: list[str], safe: bool, fake: bool = False) -> None:
     """Start a fresh copy (used by tray Restart / Safe mode)."""
-    keep = [a for a in argv if a not in ("--safe", "--simulate-crash")]
-    args = [sys.executable, "-m", "dockisland", *keep] + (["--safe"] if safe else [])
-    subprocess.Popen(args, close_fds=True)  # noqa: S603
+    subprocess.Popen(build_spawn_args(argv, safe, fake), close_fds=True)  # noqa: S603
 
 
 def run(backend: PlatformBackend, config: Config, safe_mode: bool = False, journal: Journal | None = None,
@@ -83,7 +105,7 @@ def run(backend: PlatformBackend, config: Config, safe_mode: bool = False, journ
     from .tray import build_menu, setup_tray
 
     def restart(safe: bool) -> None:
-        spawn_self(argv, safe)
+        spawn_self(argv, safe, fake=backend.name == "fake")  # the lock is released when this process exits
         app.quit()
 
     menu = build_menu(config.get("language"), lambda: run_report(backend, config.path),
