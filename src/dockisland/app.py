@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import sys
 
 from PySide6.QtCore import QUrl
@@ -47,6 +48,7 @@ def build_engine(app: QGuiApplication, backend: PlatformBackend, config: Config,
 
 
 def run(backend: PlatformBackend, config: Config, safe_mode: bool = False) -> int:
+    os.environ.setdefault("QT_LOGGING_RULES", "qt.text.font.db=false")  # Qt no longer ships fonts; Windows has its own
     app = QGuiApplication(sys.argv)
     app.setApplicationName("DockIsland")
     svc = build_engine(app, backend, config, safe_mode)

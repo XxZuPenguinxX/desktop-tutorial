@@ -26,6 +26,10 @@ multi-monitor handling. Spike 0 result on the real machine decides PySide6 vs C#
 - Transparent background on Windows (D3D11) unverified: if the pill has a black/white box, report it.
 - `tools\restore_taskbar.cmd` untested on real Windows: test in the VM first.
 
+## 1B results on real machine (Windows 11, D:\Desktop-tutorial)
+- 21 passed. spike0 (30 s, real backend): RAM max 70 MB, CPU avg 0.00% -> both targets OK. No C# needed so far.
+- Fixed after: spurious "config changed on disk" at startup; dependency trimmed to PySide6-Essentials (smaller install).
+
 ## 1B things to verify on Windows
 - `tools\spike0.cmd 30` : RAM <150 MB and idle CPU <1% (Linux headless gave 76 MB / 0.1%, not representative).
 - Hold Shift while running `tools\run.cmd` : island shows CHẾ ĐỘ AN TOÀN, config not written.

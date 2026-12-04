@@ -25,7 +25,14 @@ class ConfigService(QObject):
         self._timer.setSingleShot(True)
         self._timer.setInterval(debounce_ms)
         self._timer.timeout.connect(self._check)
+        self._last_seen = self._read_current()
         self._rewatch_file()
+
+    def _read_current(self) -> bytes | None:
+        try:
+            return self.config.path.read_bytes() if self.config.path.exists() else None
+        except OSError:
+            return self._last_seen if hasattr(self, "_last_seen") else None
 
     def _rewatch_file(self) -> None:
         p = str(self.config.path)
@@ -37,17 +44,17 @@ class ConfigService(QObject):
 
     def _check(self) -> None:
         self._rewatch_file()  # editors that replace the file drop the file watch
-        try:
-            current = self.config.path.read_bytes() if self.config.path.exists() else None
-        except OSError:
-            return
-        if current is not None and current == self.config.last_written:
-            return  # our own write
+        current = self._read_current()
+        if current == self._last_seen or (current is not None and current == self.config.last_written):
+            self._last_seen = current
+            return  # nothing changed, or our own write
         log.info("config changed on disk, reloading")
+        self._last_seen = current
         self.config.last_written = current
         self.config.load()
         self.changed.emit()
 
     def set(self, dotted: str, value) -> None:
         self.config.set(dotted, value)
+        self._last_seen = self._read_current()
         self.changed.emit()
