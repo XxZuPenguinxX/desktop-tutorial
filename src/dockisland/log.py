@@ -20,6 +20,9 @@ def setup_logging(debug: bool = False) -> None:
         root.addHandler(sh)
 
     def hook(exc_type, exc, tb):
+        if issubclass(exc_type, KeyboardInterrupt):  # Ctrl+C is a normal way to stop, not a crash
+            logging.getLogger("app").info("interrupted by user (Ctrl+C)")
+            return
         logging.getLogger("crash").critical("Unhandled exception", exc_info=(exc_type, exc, tb))
 
     sys.excepthook = hook
