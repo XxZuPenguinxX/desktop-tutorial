@@ -1,4 +1,4 @@
-"""Windows backend. Phase 1A: read-only queries via ctypes; no taskbar changes."""
+"""Windows backend (ctypes). Phase 2A: read-only queries + island window styles; no taskbar changes."""
 from __future__ import annotations
 
 import ctypes
@@ -12,71 +12,9 @@ from ..base import Battery, Monitor, PlatformBackend, Rect
 if sys.platform != "win32":  # pragma: no cover
     raise ImportError("Windows backend is only available on Windows")
 
-user32 = ctypes.WinDLL("user32", use_last_error=True)
-kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+from . import winapi as w  # noqa: E402
 
 log = logging.getLogger(__name__)
-shell32 = ctypes.WinDLL("shell32", use_last_error=True)
-shell32.SHQueryUserNotificationState.argtypes = [ctypes.POINTER(ctypes.c_int)]
-shell32.SHQueryUserNotificationState.restype = ctypes.c_long
-user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
-user32.GetClassNameW.restype = ctypes.c_int
-user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
-user32.GetWindowTextW.restype = ctypes.c_int
-
-# SHQueryUserNotificationState values that mean a full-screen app/presentation is active
-QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN, QUNS_PRESENTATION_MODE = 2, 3, 4
-
-MONITORINFOF_PRIMARY = 1
-
-
-class MONITORINFOEXW(ctypes.Structure):
-    _fields_ = [
-        ("cbSize", wintypes.DWORD),
-        ("rcMonitor", wintypes.RECT),
-        ("rcWork", wintypes.RECT),
-        ("dwFlags", wintypes.DWORD),
-        ("szDevice", wintypes.WCHAR * 32),
-    ]
-
-
-class SYSTEM_POWER_STATUS(ctypes.Structure):
-    _fields_ = [
-        ("ACLineStatus", ctypes.c_ubyte),
-        ("BatteryFlag", ctypes.c_ubyte),
-        ("BatteryLifePercent", ctypes.c_ubyte),
-        ("SystemStatusFlag", ctypes.c_ubyte),
-        ("BatteryLifeTime", wintypes.DWORD),
-        ("BatteryFullLifeTime", wintypes.DWORD),
-    ]
-
-
-MONITORENUMPROC = ctypes.WINFUNCTYPE(
-    wintypes.BOOL, wintypes.HMONITOR, wintypes.HDC, ctypes.POINTER(wintypes.RECT), wintypes.LPARAM
-)
-
-user32.EnumDisplayMonitors.argtypes = [wintypes.HDC, ctypes.POINTER(wintypes.RECT), MONITORENUMPROC, wintypes.LPARAM]
-user32.EnumDisplayMonitors.restype = wintypes.BOOL
-user32.GetMonitorInfoW.argtypes = [wintypes.HMONITOR, ctypes.POINTER(MONITORINFOEXW)]
-user32.GetMonitorInfoW.restype = wintypes.BOOL
-user32.GetForegroundWindow.argtypes = []
-user32.GetForegroundWindow.restype = wintypes.HWND
-user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
-user32.GetWindowRect.restype = wintypes.BOOL
-user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
-user32.GetWindowLongW.restype = ctypes.c_long
-user32.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
-user32.MonitorFromWindow.restype = wintypes.HMONITOR
-kernel32.GetSystemPowerStatus.argtypes = [ctypes.POINTER(SYSTEM_POWER_STATUS)]
-kernel32.GetSystemPowerStatus.restype = wintypes.BOOL
-
-user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
-user32.GetAsyncKeyState.restype = ctypes.c_short
-VK_SHIFT = 0x10
-
-GWL_STYLE = -16
-WS_CAPTION = 0x00C00000
-MONITOR_DEFAULTTONEAREST = 2
 
 
 def _rect(r: wintypes.RECT) -> Rect:
@@ -85,58 +23,80 @@ def _rect(r: wintypes.RECT) -> Rect:
 
 class WindowsBackend(PlatformBackend):
     name = "windows"
+    _last_fs: Optional[bool] = None
 
+    # ---- monitors
     def monitors(self) -> list[Monitor]:
         found: list[Monitor] = []
 
         def cb(hmon, _hdc, _rect_ptr, _lparam):
-            info = MONITORINFOEXW()
-            info.cbSize = ctypes.sizeof(MONITORINFOEXW)
-            if user32.GetMonitorInfoW(hmon, ctypes.byref(info)):
-                found.append(
-                    Monitor(
-                        id=info.szDevice,
-                        geometry=_rect(info.rcMonitor),
-                        work_area=_rect(info.rcWork),
-                        scale=1.0,  # TODO 2A: real per-monitor DPI (GetDpiForMonitor)
-                        primary=bool(info.dwFlags & MONITORINFOF_PRIMARY),
-                    )
-                )
+            info = w.MONITORINFOEXW()
+            info.cbSize = ctypes.sizeof(w.MONITORINFOEXW)
+            if w.GetMonitorInfoW(hmon, ctypes.byref(info)):
+                found.append(Monitor(
+                    id=info.szDevice,
+                    geometry=_rect(info.rcMonitor),
+                    work_area=_rect(info.rcWork),
+                    scale=self._scale_for(hmon),
+                    primary=bool(info.dwFlags & w.MONITORINFOF_PRIMARY),
+                ))
             return True
 
-        user32.EnumDisplayMonitors(None, None, MONITORENUMPROC(cb), 0)
+        w.check("EnumDisplayMonitors", w.EnumDisplayMonitors(None, None, w.MONITORENUMPROC(cb), 0))
         return found
 
+    @staticmethod
+    def _scale_for(hmon) -> float:
+        dx, dy = wintypes.UINT(96), wintypes.UINT(96)
+        hr = w.GetDpiForMonitor(hmon, w.MDT_EFFECTIVE_DPI, ctypes.byref(dx), ctypes.byref(dy))
+        return dx.value / 96.0 if hr == 0 else 1.0
+
+    # ---- battery
     def battery(self) -> Optional[Battery]:
-        st = SYSTEM_POWER_STATUS()
-        if not kernel32.GetSystemPowerStatus(ctypes.byref(st)):
+        st = w.SYSTEM_POWER_STATUS()
+        if not w.check("GetSystemPowerStatus", w.GetSystemPowerStatus(ctypes.byref(st))):
             return None
         if st.BatteryFlag == 128 or st.BatteryLifePercent == 255:  # no battery / unknown
             return None
         return Battery(int(st.BatteryLifePercent), st.ACLineStatus == 1)
 
-    _last_fs: Optional[bool] = None
-
+    # ---- fullscreen (official shell state, same signal Windows uses to mute notifications)
     def _foreground_desc(self) -> str:
-        hwnd = user32.GetForegroundWindow()
+        hwnd = w.GetForegroundWindow()
         if not hwnd:
             return "no foreground window"
         cls = ctypes.create_unicode_buffer(256)
         title = ctypes.create_unicode_buffer(256)
-        user32.GetClassNameW(hwnd, cls, 256)
-        user32.GetWindowTextW(hwnd, title, 256)
+        w.GetClassNameW(hwnd, cls, 256)
+        w.GetWindowTextW(hwnd, title, 256)
         return f"class={cls.value!r} title={title.value[:60]!r}"
 
     def fullscreen_app_active(self) -> bool:
-        """Official shell state (the same signal Windows uses to suppress notifications).
-        The old size-based guess flagged maximized/borderless windows and the desktop."""
         state = ctypes.c_int(0)
-        hr = shell32.SHQueryUserNotificationState(ctypes.byref(state))
-        result = hr == 0 and state.value in (QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN, QUNS_PRESENTATION_MODE)
+        hr = w.SHQueryUserNotificationState(ctypes.byref(state))
+        result = hr == 0 and state.value in (
+            w.QUNS_BUSY, w.QUNS_RUNNING_D3D_FULL_SCREEN, w.QUNS_PRESENTATION_MODE)
         if result != self._last_fs:
             self._last_fs = result
             log.info("fullscreen -> %s (QUNS=%s, %s)", result, state.value, self._foreground_desc())
         return result
 
     def shift_held(self) -> bool:
-        return bool(user32.GetAsyncKeyState(VK_SHIFT) & 0x8000)
+        return bool(w.GetAsyncKeyState(w.VK_SHIFT) & 0x8000)
+
+    # ---- island window
+    def prepare_overlay_window(self, hwnd: int) -> str:
+        """Tool window (no taskbar button / Alt-Tab entry), never takes focus, topmost."""
+        h = wintypes.HWND(hwnd)
+        ex = w.GetWindowLongPtrW(h, w.GWL_EXSTYLE)
+        new = (ex | w.WS_EX_TOOLWINDOW | w.WS_EX_NOACTIVATE) & ~w.WS_EX_APPWINDOW
+        if new != ex:
+            w.SetWindowLongPtrW(h, w.GWL_EXSTYLE, new)
+        w.check("SetWindowPos", w.SetWindowPos(
+            h, wintypes.HWND(w.HWND_TOPMOST), 0, 0, 0, 0,
+            w.SWP_NOMOVE | w.SWP_NOSIZE | w.SWP_NOACTIVATE | w.SWP_FRAMECHANGED))
+        now = w.GetWindowLongPtrW(h, w.GWL_EXSTYLE)
+        desc = (f"hwnd={hwnd:#x} exstyle={now:#x} TOOLWINDOW={bool(now & w.WS_EX_TOOLWINDOW)} "
+                f"NOACTIVATE={bool(now & w.WS_EX_NOACTIVATE)} TOPMOST={bool(now & w.WS_EX_TOPMOST)}")
+        log.info("overlay window prepared: %s", desc)
+        return desc

@@ -15,6 +15,7 @@ from .bridge import Bridge
 from .config import Config
 from .configservice import ConfigService
 from .journal import Journal
+from .placement import IslandPlacer
 from .paths import qml_dir
 from .platform import PlatformBackend
 from .theme import ThemeTokens
@@ -90,6 +91,17 @@ def run(backend: PlatformBackend, config: Config, safe_mode: bool = False, journ
     tray = setup_tray(app, menu)
     svc.bridge.menuRequested.connect(lambda: menu.popup(QCursor.pos()))  # right-click on the island
     root = svc.engine.rootObjects()[0]
+    placer = IslandPlacer(app, root, config)
+    svc.placer = placer
+    svc.cfgsvc.changed.connect(placer.apply)
+
+    def prepare_window() -> None:
+        if root.property("visible"):
+            log.info("overlay: %s", backend.prepare_overlay_window(int(root.winId())))
+
+    root.visibleChanged.connect(prepare_window)
+    placer.apply()
+    prepare_window()
     log.info("island window: visible=%s x=%s y=%s w=%s h=%s; screens=%s", root.property("visible"),
              root.property("x"), root.property("y"), root.property("width"), root.property("height"),
              [(s.name(), s.geometry().getRect(), s.devicePixelRatio()) for s in app.screens()])

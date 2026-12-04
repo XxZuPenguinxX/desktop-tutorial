@@ -16,6 +16,7 @@ class FakeBackend(PlatformBackend):
         self._battery: Optional[Battery] = Battery(80, False)
         self._fullscreen = False
         self._shift = False
+        self.overlay_windows: list[int] = []
 
     # test hooks
     def set_monitors(self, monitors: list[Monitor]) -> None:
@@ -42,3 +43,7 @@ class FakeBackend(PlatformBackend):
 
     def shift_held(self) -> bool:
         return self._shift
+
+    def prepare_overlay_window(self, hwnd: int) -> str:
+        self.overlay_windows.append(hwnd)
+        return f"fake hwnd={hwnd}"

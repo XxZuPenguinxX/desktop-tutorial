@@ -52,3 +52,7 @@ class PlatformBackend(ABC):
     def undo(self, kind: str, data: dict) -> bool:
         """Undo one journal entry. Return True when done (or nothing to undo). 2B adds real kinds."""
         return kind.startswith("test.")
+
+    def prepare_overlay_window(self, hwnd: int) -> str:
+        """Make a native window behave like an overlay (tool window, no focus, topmost)."""
+        return ""

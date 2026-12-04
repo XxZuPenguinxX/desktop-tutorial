@@ -26,6 +26,8 @@ DEFAULTS: dict[str, Any] = {
         "show_battery": True,
         "show_seconds": False,
         "clock_24h": True,
+        "monitor": "primary",        # primary | 1, 2, ... (left to right) | screen name
+        "top_margin": 8,             # pixels below the top edge of the screen
     },
 }
 

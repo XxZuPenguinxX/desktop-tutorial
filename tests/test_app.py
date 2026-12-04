@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QApplication
 from dockisland.app import build_engine
 from dockisland.bridge import Bridge
 from dockisland.config import Config
+from dockisland.placement import IslandPlacer
 from dockisland.platform import FakeBackend
 from dockisland.platform.base import Battery
 
@@ -105,3 +106,26 @@ def test_right_click_requests_menu(qapp, tmp_path):
     br.menuRequested.connect(lambda: hits.append(1))
     br.showMenu()
     assert hits == [1]
+
+
+def test_island_is_placed_on_chosen_screen(qapp, tmp_path):
+    cfg = make_cfg(tmp_path)
+    svc = build_engine(qapp, FakeBackend(), cfg)
+    root = svc.engine.rootObjects()[0]
+    placer = IslandPlacer(qapp, root, cfg)
+    placer.apply()
+    screen = qapp.primaryScreen().geometry()
+    assert root.property("x") == screen.x() + (screen.width() - root.property("width")) // 2
+    assert root.property("y") == screen.y() + 8
+    cfg.set("island.top_margin", 40)
+    placer.apply()
+    assert root.property("y") == screen.y() + 40
+    cfg.set("island.monitor", "does-not-exist")      # unknown monitor: stays on primary, no crash
+    placer.apply()
+    assert root.property("y") == screen.y() + 40
+
+
+def test_fake_backend_records_overlay_window():
+    fb = FakeBackend()
+    assert "hwnd=7" in fb.prepare_overlay_window(7)
+    assert fb.overlay_windows == [7]
