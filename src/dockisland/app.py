@@ -53,5 +53,9 @@ def run(backend: PlatformBackend, config: Config, safe_mode: bool = False) -> in
     app.setApplicationName("DockIsland")
     svc = build_engine(app, backend, config, safe_mode)
     svc.bridge.start()
+    root = svc.engine.rootObjects()[0]
+    log.info("island window: visible=%s x=%s y=%s w=%s h=%s; screens=%s", root.property("visible"),
+             root.property("x"), root.property("y"), root.property("width"), root.property("height"),
+             [(s.name(), s.geometry().getRect(), s.devicePixelRatio()) for s in app.screens()])
     log.info("started with backend=%s safe=%s", backend.name, safe_mode)
     return app.exec()

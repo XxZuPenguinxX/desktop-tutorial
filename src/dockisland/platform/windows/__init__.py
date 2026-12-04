@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ctypes
+import logging
 import sys
 from ctypes import wintypes
 from typing import Optional
@@ -13,6 +14,18 @@ if sys.platform != "win32":  # pragma: no cover
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+log = logging.getLogger(__name__)
+shell32 = ctypes.WinDLL("shell32", use_last_error=True)
+shell32.SHQueryUserNotificationState.argtypes = [ctypes.POINTER(ctypes.c_int)]
+shell32.SHQueryUserNotificationState.restype = ctypes.c_long
+user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+user32.GetClassNameW.restype = ctypes.c_int
+user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+user32.GetWindowTextW.restype = ctypes.c_int
+
+# SHQueryUserNotificationState values that mean a full-screen app/presentation is active
+QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN, QUNS_PRESENTATION_MODE = 2, 3, 4
 
 MONITORINFOF_PRIMARY = 1
 
@@ -102,23 +115,28 @@ class WindowsBackend(PlatformBackend):
             return None
         return Battery(int(st.BatteryLifePercent), st.ACLineStatus == 1)
 
-    def fullscreen_app_active(self) -> bool:
+    _last_fs: Optional[bool] = None
+
+    def _foreground_desc(self) -> str:
         hwnd = user32.GetForegroundWindow()
         if not hwnd:
-            return False
-        r = wintypes.RECT()
-        if not user32.GetWindowRect(hwnd, ctypes.byref(r)):
-            return False
-        hmon = user32.MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)
-        info = MONITORINFOEXW()
-        info.cbSize = ctypes.sizeof(MONITORINFOEXW)
-        if not user32.GetMonitorInfoW(hmon, ctypes.byref(info)):
-            return False
-        mon = info.rcMonitor
-        covers = (r.left <= mon.left and r.top <= mon.top and r.right >= mon.right and r.bottom >= mon.bottom)
-        has_caption = bool(user32.GetWindowLongW(hwnd, GWL_STYLE) & WS_CAPTION)
-        # Desktop/shell windows also cover the screen; refined in 2C (class-name exclusions)
-        return covers and not has_caption
+            return "no foreground window"
+        cls = ctypes.create_unicode_buffer(256)
+        title = ctypes.create_unicode_buffer(256)
+        user32.GetClassNameW(hwnd, cls, 256)
+        user32.GetWindowTextW(hwnd, title, 256)
+        return f"class={cls.value!r} title={title.value[:60]!r}"
+
+    def fullscreen_app_active(self) -> bool:
+        """Official shell state (the same signal Windows uses to suppress notifications).
+        The old size-based guess flagged maximized/borderless windows and the desktop."""
+        state = ctypes.c_int(0)
+        hr = shell32.SHQueryUserNotificationState(ctypes.byref(state))
+        result = hr == 0 and state.value in (QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN, QUNS_PRESENTATION_MODE)
+        if result != self._last_fs:
+            self._last_fs = result
+            log.info("fullscreen -> %s (QUNS=%s, %s)", result, state.value, self._foreground_desc())
+        return result
 
     def shift_held(self) -> bool:
         return bool(user32.GetAsyncKeyState(VK_SHIFT) & 0x8000)
