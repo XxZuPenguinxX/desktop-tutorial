@@ -37,6 +37,11 @@ multi-monitor handling. Spike 0 result on the real machine decides PySide6 vs C#
 - `tools\diagnose.cmd` : zip appears in `%LOCALAPPDATA%\DockIsland`, no username inside.
 - Vietnamese diacritics render in the expanded date line (click island).
 
+## 1B verified on real machine
+- Light/dark theme at start and live hot reload (delete/create config.json): OK. Safe mode (--safe): OK.
+- Diagnose bundle: no username inside. Taskbar is auto-hidden by MyDockFinder here (work area == monitor): keep in mind for 2B.
+- Exit (Ctrl+C) printed QML "of null" TypeErrors: fixed by closing the engine before Python objects (to verify on Windows).
+
 ## Lessons
 - In .cmd files always use `setlocal`/`endlocal` around `set` (test.cmd leaked QT_QPA_PLATFORM=offscreen => invisible island).
 - Fullscreen detection uses SHQueryUserNotificationState (QUNS 2/3/4); verified on real machine: Firefox fullscreen video => 2.

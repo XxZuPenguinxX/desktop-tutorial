@@ -5,7 +5,7 @@ import os
 import signal
 import sys
 
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import QCoreApplication, QEvent, QUrl
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 
@@ -24,6 +24,13 @@ class Services:
 
     def __init__(self, engine, bridge, theme, cfgsvc):
         self.engine, self.bridge, self.theme, self.cfgsvc = engine, bridge, theme, cfgsvc
+
+    def close(self) -> None:
+        """Tear the UI down before the Python objects it binds to (avoids 'of null' errors on exit)."""
+        for obj in self.engine.rootObjects():
+            obj.setProperty("visible", False)
+        self.engine.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 def build_engine(app: QGuiApplication, backend: PlatformBackend, config: Config,
@@ -61,4 +68,6 @@ def run(backend: PlatformBackend, config: Config, safe_mode: bool = False) -> in
              root.property("x"), root.property("y"), root.property("width"), root.property("height"),
              [(s.name(), s.geometry().getRect(), s.devicePixelRatio()) for s in app.screens()])
     log.info("started with backend=%s safe=%s", backend.name, safe_mode)
-    return app.exec()
+    code = app.exec()
+    svc.close()
+    return code
