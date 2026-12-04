@@ -65,6 +65,10 @@ Rectangle {
 
     MouseArea {
         anchors.fill: parent
-        onClicked: root.expanded = !root.expanded
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        onClicked: (mouse) => {
+            if (mouse.button === Qt.RightButton) bridge.showMenu()
+            else root.expanded = !root.expanded
+        }
     }
 }

@@ -78,15 +78,17 @@ def run(backend: PlatformBackend, config: Config, safe_mode: bool = False, journ
     argv = argv or []
 
     from .report import run_report
-    from .tray import setup_tray
+    from PySide6.QtGui import QCursor
+    from .tray import build_menu, setup_tray
 
     def restart(safe: bool) -> None:
         spawn_self(argv, safe)
         app.quit()
 
-    tray = setup_tray(app, config.get("language"),
-                      on_report=lambda: run_report(backend, config.path),
-                      on_restart=lambda: restart(False), on_safe=lambda: restart(True), on_quit=app.quit)
+    menu = build_menu(config.get("language"), lambda: run_report(backend, config.path),
+                      lambda: restart(False), lambda: restart(True), app.quit)
+    tray = setup_tray(app, menu)
+    svc.bridge.menuRequested.connect(lambda: menu.popup(QCursor.pos()))  # right-click on the island
     root = svc.engine.rootObjects()[0]
     log.info("island window: visible=%s x=%s y=%s w=%s h=%s; screens=%s", root.property("visible"),
              root.property("x"), root.property("y"), root.property("width"), root.property("height"),

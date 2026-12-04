@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from PySide6.QtCore import Property, QObject, QTimer, Signal
+from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 
 from . import i18n
 from .config import Config
@@ -15,6 +15,7 @@ class Bridge(QObject):
     batteryChanged = Signal()
     fullscreenChanged = Signal()
     settingsChanged = Signal()
+    menuRequested = Signal()
 
     def __init__(self, backend: PlatformBackend, config: Config, safe_mode: bool = False,
                  parent: QObject | None = None) -> None:
@@ -31,6 +32,10 @@ class Bridge(QObject):
         self._timer.setInterval(1000)
         self._timer.timeout.connect(self.refresh)
         self.refresh()
+
+    @Slot()
+    def showMenu(self) -> None:
+        self.menuRequested.emit()
 
     def start(self) -> None:
         self._timer.start()

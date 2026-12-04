@@ -97,3 +97,11 @@ def test_hot_reload_external_edit_but_not_own_writes(qapp, tmp_path):
     pump(qapp, 0.8)                      # external edit: debounced, reloaded once
     assert len(hits) == 1
     assert svc.theme.accent == "#FF0000" and svc.theme.textColor == "#E6E1E5"
+
+
+def test_right_click_requests_menu(qapp, tmp_path):
+    br = Bridge(FakeBackend(), make_cfg(tmp_path))
+    hits = []
+    br.menuRequested.connect(lambda: hits.append(1))
+    br.showMenu()
+    assert hits == [1]

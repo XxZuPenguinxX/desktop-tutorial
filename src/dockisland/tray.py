@@ -25,12 +25,9 @@ def make_icon() -> QIcon:
     return QIcon(pm)
 
 
-def setup_tray(parent, lang: str, on_report: Callable, on_restart: Callable,
-               on_safe: Callable, on_quit: Callable) -> QSystemTrayIcon | None:
-    if not QSystemTrayIcon.isSystemTrayAvailable():
-        log.info("no system tray available; skipping tray icon")
-        return None
-    tray = QSystemTrayIcon(make_icon(), parent)
+def build_menu(lang: str, on_report: Callable, on_restart: Callable, on_safe: Callable,
+               on_quit: Callable) -> QMenu:
+    """One menu shared by the tray icon and the island's right-click."""
     menu = QMenu()
     for key, cb in (("tray_report", on_report), ("tray_restart", on_restart),
                     ("tray_safe", on_safe), ("tray_quit", on_quit)):
@@ -38,8 +35,15 @@ def setup_tray(parent, lang: str, on_report: Callable, on_restart: Callable,
         act.setObjectName(key)
         act.triggered.connect(cb)
         menu.addAction(act)
+    return menu
+
+
+def setup_tray(parent, menu: QMenu) -> QSystemTrayIcon | None:
+    if not QSystemTrayIcon.isSystemTrayAvailable():
+        log.info("no system tray available; skipping tray icon")
+        return None
+    tray = QSystemTrayIcon(make_icon(), parent)
     tray.setContextMenu(menu)
     tray.setToolTip("DockIsland")
     tray.show()
-    tray._menu = menu  # keep alive
     return tray

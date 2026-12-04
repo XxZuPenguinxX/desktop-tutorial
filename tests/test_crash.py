@@ -14,7 +14,7 @@ from dockisland.crashdialog import build_dialog
 from dockisland.journal import Journal, recover
 from dockisland.platform import FakeBackend
 from dockisland.report import create_report
-from dockisland.tray import setup_tray
+from dockisland.tray import build_menu, setup_tray
 
 
 @pytest.fixture(scope="module")
@@ -63,8 +63,11 @@ def test_bug_report_bundle_and_template(tmp_path, monkeypatch):
     assert zpath.exists() and zpath.name in template and "Thấy gì" in template
 
 
-def test_tray_skipped_when_unavailable(qapp):
-    assert setup_tray(qapp, "vi", lambda: None, lambda: None, lambda: None, lambda: None) is None
+def test_menu_has_four_vietnamese_actions_and_tray_skipped_offscreen(qapp):
+    menu = build_menu("vi", lambda: None, lambda: None, lambda: None, lambda: None)
+    assert [a.text() for a in menu.actions()] == [
+        "Báo lỗi…", "Khởi động lại", "Khởi động lại ở chế độ an toàn", "Thoát"]
+    assert setup_tray(qapp, menu) is None            # no tray under the offscreen platform
 
 
 def test_simulated_crash_leaves_journal_and_next_start_recovers(tmp_path):
