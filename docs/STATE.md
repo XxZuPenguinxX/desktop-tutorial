@@ -1,6 +1,10 @@
 # STATE (handoff between sessions)
 
 ## Done
+- 1C: undo journal (`journal.py`, replayed at every start, before anything else, also in safe mode),
+  `--simulate-crash`, faulthandler log, crash report file + dialog in a separate process (first exception only),
+  tray menu (Báo lỗi / Khởi động lại / Chế độ an toàn / Thoát), report bundle + clipboard template,
+  `tools\make_kill_shortcut.cmd`, `restore_taskbar.cmd` reads the journal, spike0 reports private RAM. 30 tests.
 - 1B: config (versioned JSON, diffs only, atomic + .bak, type validation, migrations, hot reload that
   ignores own writes), ThemeTokens (dark/light, accent, radius/motion scale, reduce_motion), safe mode
   (`--safe` or hold Shift), i18n vi/en, `--diagnose`, `tools\spike0.cmd`. 21 headless tests.
@@ -36,6 +40,13 @@ multi-monitor handling. Spike 0 result on the real machine decides PySide6 vs C#
 - Edit `%LOCALAPPDATA%\DockIsland\config.json` while running (e.g. theme.mode = "light"): island updates live.
 - `tools\diagnose.cmd` : zip appears in `%LOCALAPPDATA%\DockIsland`, no username inside.
 - Vietnamese diacritics render in the expanded date line (click island).
+
+## 1C things to verify on Windows
+- Tray icon appears (may be under the ^ overflow); right-click menu has 4 items; Báo lỗi opens Explorer with the zip selected and puts a template on the clipboard.
+- `.\tools\run.cmd --simulate-crash` twice: run 1 dies after 1.5 s; run 2 log shows "recovered 1 pending change(s)".
+- `.venv\Scripts\python -m dockisland.crashdialog` shows the crash dialog (4 buttons, Vietnamese).
+- `tools\make_kill_shortcut.cmd` creates "DockIsland Kill" on the Desktop; running it restarts Explorer (try in the VM first).
+- `restore_taskbar.cmd` journal step is UNTESTED with real taskbar_autohide entries (those arrive in 2B/6B).
 
 ## 1B verified on real machine
 - Light/dark theme at start and live hot reload (delete/create config.json): OK. Safe mode (--safe): OK.

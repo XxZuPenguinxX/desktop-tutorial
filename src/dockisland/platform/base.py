@@ -48,3 +48,7 @@ class PlatformBackend(ABC):
     def shift_held(self) -> bool:
         """True when the Shift key is held (used at startup to enter safe mode)."""
         return False
+
+    def undo(self, kind: str, data: dict) -> bool:
+        """Undo one journal entry. Return True when done (or nothing to undo). 2B adds real kinds."""
+        return kind.startswith("test.")

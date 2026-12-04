@@ -24,5 +24,11 @@ def setup_logging(debug: bool = False) -> None:
             logging.getLogger("app").info("interrupted by user (Ctrl+C)")
             return
         logging.getLogger("crash").critical("Unhandled exception", exc_info=(exc_type, exc, tb))
+        try:
+            from . import crash
+
+            crash.handle(exc_type, exc, tb)
+        except Exception:  # noqa: BLE001
+            pass
 
     sys.excepthook = hook

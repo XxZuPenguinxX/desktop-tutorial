@@ -33,13 +33,19 @@ def main() -> int:
             time.sleep(1)
             cpu = sum(k.cpu_percent(None) for k in kids())
             rss = sum(k.memory_info().rss for k in kids()) / 1e6
-            samples.append((cpu, rss))
+            try:
+                uss = sum(k.memory_full_info().uss for k in kids()) / 1e6   # private memory, closer to the real cost
+            except (psutil.AccessDenied, AttributeError):
+                uss = 0.0
+            samples.append((cpu, rss, uss))
         if not samples:
             print("process exited early; see logs")
             return 1
         cpu_avg = sum(s[0] for s in samples) / len(samples)
         rss_max = max(s[1] for s in samples)
-        print(f"samples={len(samples)}  RAM max={rss_max:.0f} MB  CPU avg={cpu_avg:.2f}% (one core)")
+        uss_max = max(s[2] for s in samples)
+        print(f"samples={len(samples)}  RAM(working set) max={rss_max:.0f} MB  RAM(private) max={uss_max:.0f} MB  "
+              f"CPU avg={cpu_avg:.2f}% (one core)")
         print(f"RAM target <{TARGET_RAM_MB} MB: {'OK' if rss_max < TARGET_RAM_MB else 'OVER'}")
         print(f"CPU target <{TARGET_CPU_PCT}%: {'OK' if cpu_avg < TARGET_CPU_PCT else 'OVER'}")
         return 0

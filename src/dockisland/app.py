@@ -3,15 +3,18 @@ from __future__ import annotations
 import logging
 import os
 import signal
+import subprocess
 import sys
 
-from PySide6.QtCore import QCoreApplication, QEvent, QUrl
+from PySide6.QtCore import QCoreApplication, QEvent, QTimer, QUrl
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtWidgets import QApplication
 
 from .bridge import Bridge
 from .config import Config
 from .configservice import ConfigService
+from .journal import Journal
 from .paths import qml_dir
 from .platform import PlatformBackend
 from .theme import ThemeTokens
@@ -55,19 +58,46 @@ def build_engine(app: QGuiApplication, backend: PlatformBackend, config: Config,
     return Services(engine, bridge, theme, cfgsvc)
 
 
-def run(backend: PlatformBackend, config: Config, safe_mode: bool = False) -> int:
+def spawn_self(argv: list[str], safe: bool) -> None:
+    """Start a fresh copy (used by tray Restart / Safe mode)."""
+    keep = [a for a in argv if a not in ("--safe", "--simulate-crash")]
+    args = [sys.executable, "-m", "dockisland", *keep] + (["--safe"] if safe else [])
+    subprocess.Popen(args, close_fds=True)  # noqa: S603
+
+
+def run(backend: PlatformBackend, config: Config, safe_mode: bool = False, journal: Journal | None = None,
+        simulate_crash: bool = False, argv: list[str] | None = None) -> int:
     os.environ.setdefault("QT_LOGGING_RULES", "qt.text.font.db=false")  # Qt no longer ships fonts; Windows has its own
-    app = QGuiApplication(sys.argv)
+    app = QApplication(sys.argv)
     # Ctrl+C quits cleanly (Python handles the signal on the next 1 s bridge tick)
     signal.signal(signal.SIGINT, lambda *_: app.quit())
     app.setApplicationName("DockIsland")
+    app.setQuitOnLastWindowClosed(False)
     svc = build_engine(app, backend, config, safe_mode)
     svc.bridge.start()
+    argv = argv or []
+
+    from .report import run_report
+    from .tray import setup_tray
+
+    def restart(safe: bool) -> None:
+        spawn_self(argv, safe)
+        app.quit()
+
+    tray = setup_tray(app, config.get("language"),
+                      on_report=lambda: run_report(backend, config.path),
+                      on_restart=lambda: restart(False), on_safe=lambda: restart(True), on_quit=app.quit)
     root = svc.engine.rootObjects()[0]
     log.info("island window: visible=%s x=%s y=%s w=%s h=%s; screens=%s", root.property("visible"),
              root.property("x"), root.property("y"), root.property("width"), root.property("height"),
              [(s.name(), s.geometry().getRect(), s.devicePixelRatio()) for s in app.screens()])
-    log.info("started with backend=%s safe=%s", backend.name, safe_mode)
+    if simulate_crash and journal is not None:
+        journal.record("test.noop", {"note": "simulated crash"})
+        log.warning("SIMULATED CRASH in 1.5 s (journal entry written)")
+        QTimer.singleShot(1500, lambda: os._exit(99))
+    log.info("started with backend=%s safe=%s tray=%s", backend.name, safe_mode, tray is not None)
     code = app.exec()
+    if tray is not None:
+        tray.hide()
     svc.close()
     return code

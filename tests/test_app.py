@@ -6,7 +6,7 @@ import pytest
 pytest.importorskip("PySide6")
 
 from PySide6.QtCore import QObject
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtWidgets import QApplication
 
 from dockisland.app import build_engine
 from dockisland.bridge import Bridge
@@ -17,7 +17,7 @@ from dockisland.platform.base import Battery
 
 @pytest.fixture(scope="module")
 def qapp():
-    return QGuiApplication.instance() or QGuiApplication([])
+    return QApplication.instance() or QApplication([])
 
 
 def make_cfg(tmp_path, read_only=False):

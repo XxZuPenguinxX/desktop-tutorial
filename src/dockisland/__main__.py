@@ -7,7 +7,9 @@ import sys
 from pathlib import Path
 
 from . import __version__
+from . import crash
 from .config import Config
+from .journal import Journal, recover
 from .log import setup_logging
 from .paths import data_dir
 from .platform import get_backend
@@ -19,10 +21,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--safe", action="store_true", help="safe mode: defaults, no config writes (also: hold Shift)")
     p.add_argument("--diagnose", action="store_true", help="write a diagnostic zip and exit")
     p.add_argument("--config", type=Path, help="config file path (default: LOCALAPPDATA\\DockIsland\\config.json)")
+    p.add_argument("--simulate-crash", action="store_true", help="test: write a journal entry, then die after 1.5 s")
     p.add_argument("--debug", action="store_true")
     p.add_argument("--version", action="version", version=__version__)
     args = p.parse_args(argv)
     setup_logging(args.debug)
+    crash.enable_faulthandler()
     log = logging.getLogger(__name__)
     if sys.platform == "win32" and os.environ.get("QT_QPA_PLATFORM") == "offscreen":
         # leaked from tools\\test.cmd in the same console: the island would draw on an invisible screen
@@ -37,6 +41,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Diagnostic bundle: {create_bundle(backend, config_path)}")
         return 0
 
+    journal = Journal(data_dir() / "undo_journal.json")
+    recovered = recover(journal, backend.undo)  # undo whatever a previous crash left behind, before anything else
+    if recovered:
+        log.warning("recovered %d pending change(s) from a previous run", recovered)
+
     safe = args.safe or backend.shift_held()
     cfg = Config(config_path, read_only=safe)
     if safe:
@@ -48,7 +57,7 @@ def main(argv: list[str] | None = None) -> int:
     log.info("DockIsland %s, backend=%s", __version__, backend.name)
     from .app import run  # import Qt lazily so --version/--diagnose stay fast
 
-    return run(backend, cfg, safe)
+    return run(backend, cfg, safe, journal, args.simulate_crash, argv if argv is not None else sys.argv[1:])
 
 
 if __name__ == "__main__":
