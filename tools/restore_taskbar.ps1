@@ -66,7 +66,10 @@ if (Test-Path $journalPath) {
     $parsedOk = $true
     try {
         $raw = [System.IO.File]::ReadAllText($journalPath)
-        $entries = @($raw | ConvertFrom-Json | Where-Object { $_ -ne $null })
+        $parsed = $raw | ConvertFrom-Json     # no extra pipeline stage: Windows PowerShell 5.1 emits a JSON array as ONE object
+        foreach ($item in @($parsed)) {       # flatten whatever came back (array, single object, nested array, null)
+            if ($item -is [System.Array]) { $entries += $item } elseif ($null -ne $item) { $entries += $item }
+        }
     } catch {
         Write-Host "  journal is unreadable ($_). It is left untouched."
         $parsedOk = $false
