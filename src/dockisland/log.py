@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import sys
+import threading
 from logging.handlers import RotatingFileHandler
 
 from .paths import log_dir
@@ -32,3 +33,4 @@ def setup_logging(debug: bool = False) -> None:
             pass
 
     sys.excepthook = hook
+    threading.excepthook = lambda a: hook(a.exc_type, a.exc_value, a.exc_traceback)  # worker threads (2B+)

@@ -26,7 +26,8 @@ def create_report(backend: PlatformBackend, config_path: Path, out_dir: Path | N
 
 def reveal(path: Path) -> None:
     if sys.platform == "win32":
-        subprocess.Popen(["explorer", f"/select,{path}"])  # noqa: S603,S607
+        # one command-line string: Explorer needs /select,"path" exactly; a list would quote the whole argument
+        subprocess.Popen(f'explorer /select,"{path}"')
     else:
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.parent)))
 

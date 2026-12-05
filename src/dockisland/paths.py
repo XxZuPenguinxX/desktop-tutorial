@@ -12,9 +12,9 @@ def data_dir() -> Path:
         d.mkdir(parents=True, exist_ok=True)
         return d
     if sys.platform == "win32":
-        base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
+        base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
     else:
-        base = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local" / "state"))
+        base = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state")
     d = base / "DockIsland"
     d.mkdir(parents=True, exist_ok=True)
     return d

@@ -54,7 +54,7 @@ class Journal:
                 raise
             log.warning("undo journal temporarily unreadable (%s)", e)
             return []
-        except ValueError as e:  # includes json.JSONDecodeError and UnicodeDecodeError
+        except (ValueError, RecursionError) as e:  # ValueError includes JSONDecodeError and UnicodeDecodeError
             # Never silently overwrite what we cannot parse: keep a copy so a human can still recover it.
             keep = self.path.with_name(self.path.name + ".corrupt")
             try:
@@ -92,10 +92,11 @@ class Journal:
     def record(self, kind: str, data: dict[str, Any] | None = None) -> str:
         """Call BEFORE making the change. Returns an id to pass to clear() after a clean undo.
         Raises (JournalBusy / OSError) if the entry could not be saved: then do NOT make the change."""
-        entry = {"id": uuid.uuid4().hex[:8], "kind": kind, "data": data or {}, "ts": time.time()}
+        entry_id = uuid.uuid4().hex[:8]
+        entry = {"id": entry_id, "kind": kind, "data": data or {}, "ts": time.time()}
         self._modify(lambda entries: entries + [entry])
-        log.info("journal: recorded %s %s", kind, entry["id"])
-        return entry["id"]
+        log.info("journal: recorded %s %s", kind, entry_id)
+        return entry_id
 
     def clear(self, entry_id: str) -> None:
         self._modify(lambda entries: [e for e in entries if e.get("id") != entry_id])

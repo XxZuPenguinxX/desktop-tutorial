@@ -28,6 +28,7 @@ class Services:
 
     def __init__(self, engine, bridge, theme, cfgsvc):
         self.engine, self.bridge, self.theme, self.cfgsvc = engine, bridge, theme, cfgsvc
+        self.placer = None  # set by run() once the window exists
 
     def close(self) -> None:
         """Tear the UI down before the Python objects it binds to (avoids 'of null' errors on exit)."""

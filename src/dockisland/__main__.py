@@ -49,7 +49,7 @@ def main(argv: list[str] | None = None) -> int:
     instance = SingleInstance(data_dir())
     if not instance.acquire(wait=args.wait_for_instance):
         log.error("DockIsland is already running (lock %s); exiting", data_dir() / "instance.lock")
-        print("DockIsland is already running. To stop it: tools\\restore_taskbar.cmd", file=sys.stderr)
+        print("DockIsland is already running (see its tray icon). Quit it from the tray menu first.", file=sys.stderr)
         return 3
     try:
         journal = Journal(data_dir() / "undo_journal.json")

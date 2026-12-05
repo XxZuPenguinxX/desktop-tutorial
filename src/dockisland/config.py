@@ -58,7 +58,7 @@ def _hex_color(v: Any) -> Any:
 def _clamp(lo: float, hi: float) -> Callable[[Any], Any]:
     """Out-of-range numbers are clamped; NaN/Infinity (which json.loads accepts) are rejected."""
     def check(v: Any) -> Any:
-        if not math.isfinite(v):
+        if isinstance(v, float) and not math.isfinite(v):  # ints never are NaN/inf (and isfinite(10**400) overflows)
             raise ValueError("must be a finite number")
         return type(v)(min(max(v, lo), hi))
     return check
@@ -101,7 +101,7 @@ def _merge(defaults: dict, user: dict, path: str = "") -> dict:
         elif _type_ok(dflt, user[key]):
             try:
                 out[key] = CONSTRAINTS[here](user[key]) if here in CONSTRAINTS else user[key]
-            except ValueError as e:
+            except (ValueError, OverflowError) as e:
                 log.warning("config: %s=%r is invalid (%s), using default", here, user[key], e)
                 out[key] = copy.deepcopy(dflt)
         else:

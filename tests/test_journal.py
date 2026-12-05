@@ -52,7 +52,7 @@ from dockisland.lock import FileLock, SingleInstance
 def test_failed_undo_keeps_exactly_that_entry(tmp_path):
     j = Journal(tmp_path / "j.json")
     keep = j.record("taskbar_autohide", {"original": 2})
-    gone = j.record("appbar")
+    j.record("appbar")
     assert recover(j, lambda kind, data: kind == "appbar") == 1
     assert [e["id"] for e in j.pending()] == [keep]
     assert j.pending()[0]["data"] == {"original": 2}

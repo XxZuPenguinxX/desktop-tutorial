@@ -95,8 +95,14 @@ class SingleInstance:
         self.pid_file = self.dir / "dockisland.pid"
 
     def acquire(self, wait: float = 0.0) -> bool:
-        if not self._lock.acquire(timeout=wait):
-            return False
+        try:
+            if not self._lock.acquire(timeout=wait):
+                return False
+        except OSError as e:
+            # Cannot even open the lock file (permissions?). The journal lock lives next to it and would fail
+            # too, so no taskbar change can happen; better a running island than a silent startup crash.
+            log.error("single-instance lock unavailable (%s); continuing without it", e)
+            return True
         try:
             self.pid_file.write_text(str(os.getpid()), encoding="ascii")
         except OSError as e:
