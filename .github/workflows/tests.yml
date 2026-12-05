@@ -20,4 +20,11 @@ jobs:
           python-version: ${{ matrix.python }}
           cache: pip
       - run: python -m pip install -e ".[dev]"
+      - name: Restrict PowerShell scripts like a default Windows 11 install
+        # The runner allows scripts, a fresh Windows 11 does not ("running scripts is disabled on this system").
+        # The tests must prove restore_taskbar.cmd works anyway (it passes -ExecutionPolicy Bypass).
+        shell: powershell
+        run: |
+          Set-ExecutionPolicy Restricted -Scope CurrentUser -Force
+          Get-ExecutionPolicy -List
       - run: python -m pytest -q

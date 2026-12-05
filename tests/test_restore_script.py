@@ -22,7 +22,8 @@ def PS(request):
 
 def run_script(PS: str, data_dir: Path, *opts: str, stdin: str | None = None):
     env = dict(os.environ, DOCKISLAND_DATA_DIR=str(data_dir), DOCKISLAND_RESTORE_DRYRUN="1")
-    return subprocess.run([PS, "-NoProfile", "-File", str(SCRIPT), *opts], env=env, input=stdin,
+    # -ExecutionPolicy Bypass like restore_taskbar.cmd: a default Windows 11 install (Restricted) refuses to run any .ps1
+    return subprocess.run([PS, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(SCRIPT), *opts], env=env, input=stdin,
                           capture_output=True, text=True, timeout=60)
 
 
@@ -96,3 +97,14 @@ def test_process_pattern_matches_the_app_but_not_the_script_itself():  # pure re
     editor = r'code.exe D:\dockisland\src\dockisland\app.py'
     assert pat.search(app) and pat.search(dialog)
     assert not pat.search(me) and not pat.search(editor)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="the .cmd wrapper is Windows only")
+def test_cmd_wrapper_runs_the_whole_chain(tmp_path):
+    """restore_taskbar.cmd -> powershell.exe -> .ps1, under whatever execution policy this machine has."""
+    write_journal(tmp_path, [entry("taskbar_autohide", original=2)])
+    env = dict(os.environ, DOCKISLAND_DATA_DIR=str(tmp_path), DOCKISLAND_RESTORE_DRYRUN="1")
+    cmd = SCRIPT.with_suffix(".cmd")
+    r = subprocess.run(["cmd", "/c", str(cmd)], env=env, capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "restored to 2" in r.stdout and not (tmp_path / "undo_journal.json").exists()
