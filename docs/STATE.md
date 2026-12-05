@@ -30,7 +30,7 @@
 ## How to run (Windows)
 1. `git fetch`, then `git checkout phase-2a` and `git pull` (after the PRs are merged: `main`)
 2. `tools\setup_dev.cmd` (creates .venv, installs deps)
-3. `tools\test.cmd` (expect: 74 passed, 0 skipped; 84 if PowerShell 7 is installed too)
+3. `tools\test.cmd` (expect: all passed, 0 failed; about 88, more with PowerShell 7 installed)
 4. `tools\run.cmd --fake` then `tools\run.cmd` (real Windows backend)
 
 ## Next: 2B
@@ -54,6 +54,8 @@ Test in the VM FIRST (can break taskbar/work area).
 - Transparent background on Windows (D3D11) unverified: if the pill has a black/white box, report it.
 - `restore_taskbar.ps1`: journal logic is tested (dry run); killing processes, the registry write and the Explorer restart
   are NOT tested on real Windows. Try it in the VM first: `tools\restore_taskbar.cmd confirm`, then with the app running.
+- Transparent part of the 420x120 window may swallow clicks (D3D11 translucent windows are not always click-through). Test: click a browser tab strip / title bar just beside the pill, inside x 750..1170, y 8..128. If blocked: fix in 2B with `QWindow.setMask` (pill region) or a window sized to the pill.
+- Clock can be up to 60 s stale after sleep/resume or a manual time change; fixed in 2C with WM_POWERBROADCAST / WM_TIMECHANGE.
 - Windows-only code paths of `lock.py` (msvcrt) are exercised by CI on windows-latest, not locally.
 
 ## Review fixes: things to verify on Windows
@@ -62,6 +64,15 @@ Test in the VM FIRST (can break taskbar/work area).
 - Island right-click -> "Khởi động lại": exactly one island afterwards (the new copy waits for the old one to exit).
 - In `%LOCALAPPDATA%\DockIsland\config.json` put `{"version":1,"theme":{"mode":"banana","accent":"red"}}`: island stays dark, log shows "is invalid, using default".
 - VM only: `tools\restore_taskbar.cmd` while the island runs: island closes, Explorer restarts, journal untouched when empty.
+
+## Self-audit (after 2A): fixed
+- Huge integers in config.json (`island.top_margin: 999...9`) raised OverflowError at startup.
+- Deeply nested journal JSON raised RecursionError (now treated as corrupt, copy kept).
+- `sanitize`: case/forward-slash/escaped paths were missed; short user names ("a", "Zu") mangled ordinary words; double replacement when user is "user".
+- Diagnose bundle aborted if the backend raised, and lacked faulthandler.log, crash reports, journal, config.corrupt.
+- "Report a bug" Explorer command quoting (`/select,"path"` as one string).
+- Lock file unopenable -> degrade instead of crashing at startup; `threading.excepthook` now reports worker-thread crashes; empty LOCALAPPDATA/XDG_STATE_HOME handled.
+- Tests: `tests/test_hardening.py`. Known harmless leftovers: mypy typing noise in theme.py/placement.py, ruff style hints.
 
 ## 2A things to verify on Windows
 - Log has `island placed on <screen> at (x,y) ... dpr=...` and `overlay: hwnd=... TOOLWINDOW=True NOACTIVATE=True TOPMOST=True`.
