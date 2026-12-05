@@ -40,6 +40,7 @@ class Bridge(QObject):
         self._battery_percent = -1
         self._battery_charging = False
         self._fullscreen = False
+        self._fs_pending = False
         self._running = False
         # No single 1 s poll: each thing ticks only as often as it can change.
         self._clock_timer = QTimer(self)          # next minute boundary (next second with show_seconds)
@@ -75,7 +76,7 @@ class Bridge(QObject):
         """Update everything now (startup, config change, tests). Timers call the _tick_* parts."""
         self._tick_clock()
         self._tick_battery()
-        self._tick_fullscreen()
+        self._tick_fullscreen(immediate=True)
 
     def _schedule_clock(self) -> None:
         self._clock_timer.start(ms_until_next_tick(datetime.now(), bool(self._cfg.get("island.show_seconds"))))
@@ -100,11 +101,19 @@ class Bridge(QObject):
             self._battery_percent, self._battery_charging = pct, chg
             self.batteryChanged.emit()
 
-    def _tick_fullscreen(self) -> None:
+    def _tick_fullscreen(self, immediate: bool = False) -> None:
         fs = self._backend.fullscreen_app_active()
-        if fs != self._fullscreen:
-            self._fullscreen = fs
-            self.fullscreenChanged.emit()
+        if fs == self._fullscreen:
+            self._fs_pending = False
+            return
+        if fs and not immediate and not self._fs_pending:
+            # Windows reports "busy" for about a second while a window is activated or maximized (seen on a
+            # real PC with the taskbar hidden). Hide only if it is still true on the next poll; show at once.
+            self._fs_pending = True
+            return
+        self._fs_pending = False
+        self._fullscreen = fs
+        self.fullscreenChanged.emit()
 
     @Property(str, notify=clockChanged)
     def clock(self) -> str:

@@ -50,7 +50,7 @@ Test in the VM FIRST (can break taskbar/work area).
 
 ## Known issues / to verify on Windows
 - Window is a plain frameless tool window, NOT an AppBar yet (2B).
-- Fullscreen: SHQueryUserNotificationState polled every second; replaced by an event hook in 2C.
+- Fullscreen: SHQueryUserNotificationState polled every second; QUNS=2 appears for ~1 s whenever a window is activated/maximized (taskbar hidden by MyDockFinder), so the island hides only after 2 consecutive polls (fixed after the user's log of 2026-12-05); replaced by an event hook in 2C.
 - Transparent background on Windows (D3D11) unverified: if the pill has a black/white box, report it.
 - `restore_taskbar.ps1`: journal logic is tested (dry run); killing processes, the registry write and the Explorer restart
   are NOT tested on real Windows. Try it in the VM first: `tools\restore_taskbar.cmd confirm`, then with the app running.

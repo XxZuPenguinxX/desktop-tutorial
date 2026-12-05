@@ -129,3 +129,21 @@ def test_fake_backend_records_overlay_window():
     fb = FakeBackend()
     assert "hwnd=7" in fb.prepare_overlay_window(7)
     assert fb.overlay_windows == [7]
+
+
+def test_fullscreen_needs_two_polls_to_hide_but_shows_at_once(qapp, tmp_path):
+    fb = FakeBackend()
+    br = Bridge(fb, make_cfg(tmp_path))
+    fb.set_fullscreen(True)
+    br._tick_fullscreen()
+    assert not br.fullscreen  # one-second blip while a window is activated/maximized
+    fb.set_fullscreen(False)
+    br._tick_fullscreen()
+    fb.set_fullscreen(True)
+    br._tick_fullscreen()
+    assert not br.fullscreen  # the blip ended in between: the count starts again
+    br._tick_fullscreen()
+    assert br.fullscreen
+    fb.set_fullscreen(False)
+    br._tick_fullscreen()
+    assert not br.fullscreen
