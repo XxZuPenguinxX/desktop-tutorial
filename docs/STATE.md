@@ -30,7 +30,7 @@
 ## How to run (Windows)
 1. `git fetch`, then `git checkout phase-2a` and `git pull` (after the PRs are merged: `main`)
 2. `tools\setup_dev.cmd` (creates .venv, installs deps)
-3. `tools\test.cmd` (expect: 73 passed, 0 skipped; 82 if PowerShell 7 is installed too)
+3. `tools\test.cmd` (expect: 74 passed, 0 skipped; 84 if PowerShell 7 is installed too)
 4. `tools\run.cmd --fake` then `tools\run.cmd` (real Windows backend)
 
 ## Next: 2B
@@ -57,7 +57,7 @@ Test in the VM FIRST (can break taskbar/work area).
 - Windows-only code paths of `lock.py` (msvcrt) are exercised by CI on windows-latest, not locally.
 
 ## Review fixes: things to verify on Windows
-- `tools\test.cmd`: 73 passed (82 with PowerShell 7 installed): the restore-script tests run against the real Windows PowerShell 5.1. CI on windows-latest was green (82 passed, Python 3.12 and 3.13).
+- `tools\test.cmd`: 74 passed (84 with PowerShell 7 installed): the restore-script tests run against the real Windows PowerShell 5.1. CI on windows-latest is green (84 passed, Python 3.12 and 3.13) with the execution policy set to Restricted like a fresh Windows 11.
 - Run `tools\run.cmd`, then in a second cmd window run it again, then `echo %ERRORLEVEL%`: the second exits at once with 3 and one island stays.
 - Island right-click -> "Khởi động lại": exactly one island afterwards (the new copy waits for the old one to exit).
 - In `%LOCALAPPDATA%\DockIsland\config.json` put `{"version":1,"theme":{"mode":"banana","accent":"red"}}`: island stays dark, log shows "is invalid, using default".
@@ -94,6 +94,9 @@ Test in the VM FIRST (can break taskbar/work area).
 - Exit (Ctrl+C) printed QML "of null" TypeErrors: fixed by closing the engine before Python objects (to verify on Windows).
 
 ## Lessons
+- A default Windows 11 refuses to run any .ps1 ("running scripts is disabled"). Always start scripts with `powershell -ExecutionPolicy Bypass -File`; CI sets the policy to Restricted so this stays tested.
+- Windows PowerShell 5.1 returns a JSON array as ONE object (and unrolls a one-element array): flatten `ConvertFrom-Json` output, never pipe it into Where-Object.
+- Test on the real thing: CI on windows-latest and the user's machine each found a bug the Linux tests could not.
 - In .cmd files always use `setlocal`/`endlocal` around `set` (test.cmd leaked QT_QPA_PLATFORM=offscreen => invisible island).
 - Fullscreen detection uses SHQueryUserNotificationState (QUNS 2/3/4); verified on real machine: Firefox fullscreen video => 2.
 
