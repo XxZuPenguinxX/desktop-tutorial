@@ -27,4 +27,4 @@ jobs:
         run: |
           Set-ExecutionPolicy Restricted -Scope CurrentUser -Force
           Get-ExecutionPolicy -List
-      - run: python -m pytest -q
+      - run: python -m pytest -q -rs
