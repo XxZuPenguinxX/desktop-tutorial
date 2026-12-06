@@ -11,6 +11,7 @@ import shutil
 from pathlib import Path
 from typing import Any, Callable
 
+from .hotkey import parse_hotkey
 from .lock import atomic_replace
 
 log = logging.getLogger(__name__)
@@ -32,6 +33,15 @@ DEFAULTS: dict[str, Any] = {
         "clock_24h": True,
         "monitor": "primary",        # primary | 1, 2, ... (left to right) | screen name
         "top_margin": 8,             # pixels below the top edge of the screen
+        "mode": "floating",          # floating = no space reserved | fixed = AppBar: windows stop below the island
+        "reserve_height": 48,        # logical pixels reserved at the top in fixed mode
+    },
+    "rescue": {
+        "hotkey": "ctrl+alt+shift+f12",   # held by the watchdog: stops DockIsland and restores the taskbar; "" = off
+    },
+    "watchdog": {
+        "enabled": True,
+        "hung_seconds": 20,          # no heartbeat for this long = the app is frozen and gets ended
     },
 }
 
@@ -55,6 +65,11 @@ def _hex_color(v: Any) -> Any:
     return v
 
 
+def _hotkey(v: Any) -> Any:
+    parse_hotkey(v)  # raises ValueError when unusable
+    return v.strip().lower()
+
+
 def _clamp(lo: float, hi: float) -> Callable[[Any], Any]:
     """Out-of-range numbers are clamped; NaN/Infinity (which json.loads accepts) are rejected."""
     def check(v: Any) -> Any:
@@ -73,6 +88,10 @@ CONSTRAINTS: dict[str, Callable[[Any], Any]] = {
     "theme.radius_scale": _clamp(0.0, 2.0),
     "theme.motion_scale": _clamp(0.0, 3.0),
     "island.top_margin": _clamp(0, 400),
+    "island.mode": _enum("floating", "fixed"),
+    "island.reserve_height": _clamp(16, 200),
+    "rescue.hotkey": _hotkey,
+    "watchdog.hung_seconds": _clamp(10, 120),
 }
 
 

@@ -85,7 +85,8 @@ def create_bundle(backend: PlatformBackend, config_path: Path, out_dir: Path | N
         z.writestr("info.txt", sanitize(collect_info(backend)))
         if config_path.exists():
             z.writestr("config.json", sanitize(config_path.read_text(encoding="utf-8", errors="replace")))
-        extra = [*sorted(log_dir().glob("dockisland.log*")), log_dir() / "faulthandler.log",
+        extra = [*sorted(log_dir().glob("dockisland.log*")), *sorted(log_dir().glob("watchdog.log*")),
+                 log_dir() / "faulthandler.log",
                  data_dir() / "undo_journal.json", config_path.with_suffix(config_path.suffix + ".corrupt"),
                  *sorted((data_dir() / "crashes").glob("crash-*.txt"))[-3:]]
         for f in extra:

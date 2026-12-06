@@ -10,6 +10,8 @@ STRINGS = {
         "crash_text": "DockIsland gặp lỗi và đã dừng. Taskbar và máy không bị ảnh hưởng. Bạn có thể tạo gói báo lỗi để gửi, hoặc khởi động lại.",
         "crash_report": "Tạo gói báo lỗi", "crash_restart": "Khởi động lại", "crash_safe": "Chế độ an toàn",
         "crash_close": "Đóng",
+        "rescue_done": "DockIsland đã được dừng bằng phím cứu hộ. Taskbar và vùng làm việc đã được khôi phục.",
+        "hung_done": "DockIsland không phản hồi nên đã bị dừng. Taskbar và vùng làm việc đã được khôi phục.",
     },
     "en": {
         "safe_mode": "SAFE MODE", "charging": "Charging", "no_battery": "No battery",
@@ -18,6 +20,8 @@ STRINGS = {
         "crash_text": "DockIsland hit an error and stopped. Your taskbar and PC are not affected. You can create a report to send, or restart.",
         "crash_report": "Create bug report", "crash_restart": "Restart", "crash_safe": "Safe mode",
         "crash_close": "Close",
+        "rescue_done": "DockIsland was stopped by the rescue hotkey. Your taskbar and work area were restored.",
+        "hung_done": "DockIsland stopped responding and was ended. Your taskbar and work area were restored.",
     },
 }
 WEEKDAYS = {
