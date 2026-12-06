@@ -121,6 +121,9 @@ def run(backend: PlatformBackend, config: Config, safe_mode: bool = False, journ
                          notify=lambda msg: tray.showMessage("DockIsland", msg) if tray is not None else None,
                          debug=log.isEnabledFor(logging.DEBUG), fake_os=fake_wd)
 
+    if sup is None and config.get("island.mode") == "fixed":
+        log.warning("island.mode=fixed needs the watchdog (Windows, watchdog.enabled=true): staying floating")
+
     def set_fixed(checked: bool) -> None:
         svc.cfgsvc.set("island.mode", "fixed" if checked else "floating")
 

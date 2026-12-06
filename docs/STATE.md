@@ -78,6 +78,7 @@ Config file: `%LOCALAPPDATA%\DockIsland\config.json`. Logs: `...\DockIsland\logs
 - Power use: no 1 s polling for things that change rarely. Fullscreen is still polled each second until 2C (event hook).
 
 ## Known issues / to verify on Windows
+- Changing `rescue.hotkey` or `watchdog.*` needs a restart (the watchdog reads them once at start); `island.mode` and `island.reserve_height` apply live.
 - AppBar behaviour when the owning process is killed (does Explorer drop it?) is UNVERIFIED; the work-area fallback exists for it.
 - Watchdog `show_message` uses a blocking MessageBox: the watchdog stays until the user clicks OK (everything is already released by then).
 - Fullscreen: SHQueryUserNotificationState polled every second; QUNS=2 appears for ~1 s whenever a window is activated/maximized (taskbar hidden by MyDockFinder), so the island hides only after 2 consecutive polls (fixed after the user's log of 2026-12-05); replaced by an event hook in 2C.
@@ -124,7 +125,7 @@ Config file: `%LOCALAPPDATA%\DockIsland\config.json`. Logs: `...\DockIsland\logs
 
 ## 1C things to verify on Windows
 - Tray icon appears (may be under the ^ overflow); right-click menu has 4 items; Báo lỗi opens Explorer with the zip selected and puts a template on the clipboard.
-- `.\tools\run.cmd --simulate-crash` twice: run 1 dies after 1.5 s; run 2 log shows "recovered 1 pending change(s)".
+- `.\tools\run.cmd --simulate-crash` twice: run 1 dies after 1.5 s; since 2B the watchdog undoes the journal at once (`watchdog.log`: "undid 1 pending change(s)"); with `watchdog.enabled=false` run 2 logs "recovered 1 pending change(s)".
 - `.venv\Scripts\python -m dockisland.crashdialog` shows the crash dialog (4 buttons, Vietnamese).
 - `tools\make_kill_shortcut.cmd` creates "DockIsland Kill" on the Desktop; running it restarts Explorer (try in the VM first).
 - `restore_taskbar.cmd` journal step is UNTESTED with real taskbar_autohide entries (those arrive in 2B/6B).
