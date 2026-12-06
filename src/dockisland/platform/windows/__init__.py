@@ -5,7 +5,7 @@ import ctypes
 import logging
 import sys
 from ctypes import wintypes
-from typing import Optional
+from typing import Callable, Optional
 
 from ..base import Battery, Monitor, PlatformBackend, Rect
 
@@ -83,6 +83,47 @@ class WindowsBackend(PlatformBackend):
 
     def shift_held(self) -> bool:
         return bool(w.GetAsyncKeyState(w.VK_SHIFT) & 0x8000)
+
+    # ---- undo journal
+    def undo(self, kind: str, data: dict) -> bool:
+        if kind == "appbar":
+            from ...appbar import undo_appbar
+            from .appbar import Win32Shell
+
+            return undo_appbar(data, Win32Shell(), self.monitors)
+        return super().undo(kind, data)
+
+    # ---- system events (GUI thread)
+    _events_window = None
+
+    def start_system_events(self, callback: Callable[[str], None]) -> None:
+        """Explorer restarted ("taskbar_created"), PC woke up ("resume"), clock was changed ("time_changed")."""
+        from .msgwindow import MessageWindow
+
+        if self._events_window is not None:
+            return
+        taskbar_created = w.RegisterWindowMessageW("TaskbarCreated")
+
+        def handler(msg: int, wparam: int, lparam: int) -> Optional[int]:
+            kind = None
+            if msg == taskbar_created:
+                kind = "taskbar_created"
+            elif msg == w.WM_POWERBROADCAST and wparam in (w.PBT_APMRESUMEAUTOMATIC, w.PBT_APMRESUMESUSPEND):
+                kind = "resume"
+            elif msg == w.WM_TIMECHANGE:
+                kind = "time_changed"
+            if kind is None:
+                return None
+            log.info("system event: %s", kind)
+            callback(kind)
+            return 0
+
+        self._events_window = MessageWindow(handler)
+
+    def stop_system_events(self) -> None:
+        win, self._events_window = self._events_window, None
+        if win is not None:
+            win.destroy()
 
     # ---- island window
     def prepare_overlay_window(self, hwnd: int) -> str:

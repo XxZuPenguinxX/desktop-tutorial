@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import Optional
+from typing import Callable, Optional
 
 
 @dataclass(frozen=True)
@@ -56,3 +56,9 @@ class PlatformBackend(ABC):
     def prepare_overlay_window(self, hwnd: int) -> str:
         """Make a native window behave like an overlay (tool window, no focus, topmost)."""
         return ""
+
+    def start_system_events(self, callback: Callable[[str], None]) -> None:
+        """Report "taskbar_created" (Explorer restarted), "resume" (woke from sleep) and "time_changed".
+        Call on the GUI thread; the callback runs on it too."""
+
+    def stop_system_events(self) -> None: ...

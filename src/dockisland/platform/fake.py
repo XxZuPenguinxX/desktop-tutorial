@@ -1,7 +1,7 @@
 """Fake backend for tests and development off Windows. Fully scriptable."""
 from __future__ import annotations
 
-from typing import Optional
+from typing import Callable, Optional
 
 from .base import Battery, Monitor, PlatformBackend, Rect
 
@@ -17,6 +17,7 @@ class FakeBackend(PlatformBackend):
         self._fullscreen = False
         self._shift = False
         self.overlay_windows: list[int] = []
+        self._system_callback: Optional[Callable[[str], None]] = None
 
     # test hooks
     def set_monitors(self, monitors: list[Monitor]) -> None:
@@ -30,6 +31,10 @@ class FakeBackend(PlatformBackend):
 
     def set_shift(self, value: bool) -> None:
         self._shift = value
+
+    def fire_system_event(self, kind: str) -> None:
+        if self._system_callback is not None:
+            self._system_callback(kind)
 
     # interface
     def monitors(self) -> list[Monitor]:
@@ -47,3 +52,9 @@ class FakeBackend(PlatformBackend):
     def prepare_overlay_window(self, hwnd: int) -> str:
         self.overlay_windows.append(hwnd)
         return f"fake hwnd={hwnd}"
+
+    def start_system_events(self, callback: Callable[[str], None]) -> None:
+        self._system_callback = callback
+
+    def stop_system_events(self) -> None:
+        self._system_callback = None
