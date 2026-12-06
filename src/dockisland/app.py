@@ -5,9 +5,10 @@ import os
 import signal
 import subprocess
 import sys
+import time
 
 from PySide6.QtCore import QCoreApplication, QEvent, QTimer, QUrl
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QAction, QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtWidgets import QApplication
 
@@ -18,6 +19,7 @@ from .journal import Journal
 from .placement import IslandPlacer
 from .paths import qml_dir
 from .platform import PlatformBackend
+from .supervisor import Supervisor
 from .theme import ThemeTokens
 
 log = logging.getLogger(__name__)
@@ -69,7 +71,7 @@ def build_spawn_args(argv: list[str], safe: bool, fake: bool, wait: float = 8.0)
         if skip_next:
             skip_next = False
             continue
-        if a in ("--safe", "--simulate-crash", "--fake"):
+        if a in ("--safe", "--simulate-crash", "--simulate-hang", "--fake"):
             continue
         if a == "--wait-for-instance":
             skip_next = True
@@ -90,7 +92,7 @@ def spawn_self(argv: list[str], safe: bool, fake: bool = False) -> None:
 
 
 def run(backend: PlatformBackend, config: Config, safe_mode: bool = False, journal: Journal | None = None,
-        simulate_crash: bool = False, argv: list[str] | None = None) -> int:
+        simulate_crash: bool = False, argv: list[str] | None = None, simulate_hang: bool = False) -> int:
     os.environ.setdefault("QT_LOGGING_RULES", "qt.text.font.db=false")  # Qt no longer ships fonts; Windows has its own
     app = QApplication(sys.argv)
     # Ctrl+C quits cleanly (Python handles the signal on the next 1 s bridge tick)
@@ -109,8 +111,30 @@ def run(backend: PlatformBackend, config: Config, safe_mode: bool = False, journ
         spawn_self(argv, safe, fake=backend.name == "fake")  # the lock is released when this process exits
         app.quit()
 
+    # The watchdog is a separate process that undoes our changes if we crash or freeze, and holds the rescue
+    # hotkey. DOCKISLAND_FAKE_WATCHDOG=<file> runs it with a fake OS layer (tests and development off Windows).
+    tray = None
+    fake_wd = os.environ.get("DOCKISLAND_FAKE_WATCHDOG") if backend.name == "fake" else None
+    sup: Supervisor | None = None
+    if journal is not None and config.get("watchdog.enabled") and (backend.name == "windows" or fake_wd):
+        sup = Supervisor(backend, config, journal, lambda: placer.current_screen,
+                         notify=lambda msg: tray.showMessage("DockIsland", msg) if tray is not None else None,
+                         debug=log.isEnabledFor(logging.DEBUG), fake_os=fake_wd)
+
+    def set_fixed(checked: bool) -> None:
+        svc.cfgsvc.set("island.mode", "fixed" if checked else "floating")
+
     menu = build_menu(config.get("language"), lambda: run_report(backend, config.path),
-                      lambda: restart(False), lambda: restart(True), app.quit)
+                      lambda: restart(False), lambda: restart(True), app.quit,
+                      on_fixed=set_fixed if (sup is not None and not safe_mode) else None,
+                      fixed_checked=config.get("island.mode") == "fixed")
+
+    def sync_menu() -> None:  # the file may have been edited by hand
+        act = menu.findChild(QAction, "tray_fixed")
+        if act is not None:
+            act.setChecked(config.get("island.mode") == "fixed")
+
+    svc.cfgsvc.changed.connect(sync_menu)
     tray = setup_tray(app, menu)
     svc.bridge.menuRequested.connect(lambda: menu.popup(QCursor.pos()))  # right-click on the island
     root = svc.engine.rootObjects()[0]
@@ -123,6 +147,18 @@ def run(backend: PlatformBackend, config: Config, safe_mode: bool = False, journ
             log.info("overlay: %s", backend.prepare_overlay_window(int(root.winId())))
 
     root.visibleChanged.connect(prepare_window)
+
+    def on_system_event(kind: str) -> None:
+        if kind == "taskbar_created":      # Explorer restarted: our window may have lost its topmost state
+            QTimer.singleShot(500, prepare_window)
+        else:                              # woke from sleep / clock changed: shown time, battery, fullscreen are stale
+            QTimer.singleShot(1000, svc.bridge.refresh)
+
+    backend.start_system_events(on_system_event)
+    if sup is not None:
+        placer.placed.connect(sup.apply)   # every placement re-asserts (or releases) the AppBar
+        if not sup.start():
+            log.error("watchdog could not be started; island.mode=fixed will not reserve space")
     placer.apply()
     prepare_window()
     log.info("island window: visible=%s x=%s y=%s w=%s h=%s; screens=%s", root.property("visible"),
@@ -132,8 +168,14 @@ def run(backend: PlatformBackend, config: Config, safe_mode: bool = False, journ
         journal.record("test.noop", {"note": "simulated crash"})
         log.warning("SIMULATED CRASH in 1.5 s (journal entry written)")
         QTimer.singleShot(1500, lambda: os._exit(99))
+    if simulate_hang:
+        log.warning("SIMULATED HANG in 3 s: the watchdog should end this process after watchdog.hung_seconds")
+        QTimer.singleShot(3000, lambda: time.sleep(3600))
     log.info("started with backend=%s safe=%s tray=%s", backend.name, safe_mode, tray is not None)
     code = app.exec()
+    backend.stop_system_events()
+    if sup is not None:
+        sup.shutdown()
     if tray is not None:
         tray.hide()
     svc.close()

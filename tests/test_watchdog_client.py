@@ -1,6 +1,5 @@
 """App-side watchdog client, against the real watchdog process (fake OS layer)."""
 import os
-import subprocess
 import sys
 import time
 

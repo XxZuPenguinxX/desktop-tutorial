@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -108,3 +109,32 @@ def test_cmd_wrapper_runs_the_whole_chain(tmp_path):
     r = subprocess.run(["cmd", "/c", str(cmd)], env=env, capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
     assert r.returncode == 0, r.stdout + r.stderr
     assert "restored to 2" in r.stdout and not (tmp_path / "undo_journal.json").exists()
+
+
+# ---- appbar entries (written by the watchdog in 2B)
+APPBAR = dict(hwnd=1234, monitor="\\\\.\\DISPLAY1", edge="top", thickness=48, orig=[0, 0, 1920, 1080])
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="work-area handling needs the Windows API")
+def test_appbar_entry_is_handled_in_a_dry_run(PS, tmp_path):
+    write_journal(tmp_path, [entry("appbar", **APPBAR)])
+    r = run_script(PS, tmp_path)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "appbar entry handled" in r.stdout and "could not load" not in r.stdout
+    assert not (tmp_path / "undo_journal.json").exists()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="work-area handling needs the Windows API")
+def test_malformed_appbar_entry_is_dropped_not_kept_forever(PS, tmp_path):
+    write_journal(tmp_path, [entry("appbar", monitor="x", edge="middle", thickness=1, orig=[1, 2])])
+    r = run_script(PS, tmp_path)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "malformed" in r.stdout and not (tmp_path / "undo_journal.json").exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the helpers do load on Windows")
+def test_appbar_entry_is_kept_when_the_api_is_unavailable(PS, tmp_path):
+    write_journal(tmp_path, [entry("appbar", **APPBAR)])
+    r = run_script(PS, tmp_path)
+    assert r.returncode == 2, r.stdout + r.stderr
+    assert (tmp_path / "undo_journal.json").exists()           # never delete what was not undone

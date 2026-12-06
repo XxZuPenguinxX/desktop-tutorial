@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ctypes
 import logging
+import os
 import time
 from ctypes import wintypes
 from typing import Any
@@ -132,8 +133,11 @@ class WindowsOs:
         return recover(self._journal, self._backend.undo)
 
     def show_message(self, key: str) -> None:
-        w.MessageBoxW(None, tr(self._lang, key), "DockIsland",
-                      w.MB_OK | w.MB_ICONINFORMATION | w.MB_SETFOREGROUND | w.MB_TOPMOST)
+        text = tr(self._lang, key)
+        if os.environ.get("DOCKISLAND_NO_DIALOG"):      # tests: nobody can click OK
+            log.info("message (dialog suppressed): %s", text)
+            return
+        w.MessageBoxW(None, text, "DockIsland", w.MB_OK | w.MB_ICONINFORMATION | w.MB_SETFOREGROUND | w.MB_TOPMOST)
 
     def close(self) -> None:
         for step in (self._appbar.release, self.stop_hotkey, self._window.destroy):

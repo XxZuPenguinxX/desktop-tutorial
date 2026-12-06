@@ -1,6 +1,19 @@
 # STATE (handoff between sessions)
 
 ## Done
+- 2B: **watchdog** (`watchdog.py`, separate process, no Qt): the app sends a heartbeat every 2 s on its stdin; no heartbeat for
+  `watchdog.hung_seconds` (default 20, min 10) = app frozen -> the watchdog ends it; end of the pipe / dead process = app gone;
+  a PC sleep is not a hang (it re-arms when its own ticks are far apart). In every case it gives the AppBar space back and
+  replays the undo journal; for hotkey/frozen it also shows a message. **AppBar** (`appbar.py` logic + `platform/windows/appbar.py`
+  shell + `geometry.py`): owned by the watchdog, journal kind `appbar` recorded BEFORE registering, only on the monitor that
+  holds the island, `island.mode` = `floating` (default, nothing reserved) | `fixed` (reserve `island.reserve_height` logical px at
+  the top; fixed needs a live watchdog), tray checkbox "Dành chỗ cho island (AppBar)". Undo = ABM_REMOVE, then if the work area
+  still looks like ours, `SPI_SETWORKAREA` by hand. **Rescue hotkey** `rescue.hotkey` (default Ctrl+Alt+Shift+F12, "" = off),
+  held by the watchdog (retries every 5 s if the previous watchdog still has it). **TaskbarCreated**: the watchdog re-registers
+  the appbar, the app re-applies the overlay style. **Resume / clock change** (WM_POWERBROADCAST, WM_TIMECHANGE) refresh the
+  island (fixes the stale clock). **Crash loop** (`crashloop.py`, `run_history.json`): 3 starts in 5 min that never ended
+  cleanly -> the next start is safe mode, once. `restore_taskbar.ps1` also undoes `appbar` entries. Test flags:
+  `--simulate-hang`. Dev: `DOCKISLAND_FAKE_WATCHDOG=<file>` runs the watchdog with a fake OS layer.
 - Review fixes (after 2A, from an external code review; each point was checked against the code first):
   emergency script rewritten as `tools/restore_taskbar.ps1` (no longer matches itself, never deletes the journal unless
   every entry was undone, `confirm` prompt for the shortcut, tested with real PowerShell in dry-run mode);
@@ -28,28 +41,45 @@
 - Phase 1A never changes the taskbar, work area, or registry.
 
 ## How to run (Windows)
-1. `git fetch`, then `git checkout phase-2a` and `git pull` (after the PRs are merged: `main`)
+1. `git fetch`, then `git checkout phase-2b` and `git pull` (after the PRs are merged: `main`)
 2. `tools\setup_dev.cmd` (creates .venv, installs deps)
-3. `tools\test.cmd` (expect: all passed, 0 failed; about 88, more with PowerShell 7 installed)
+3. `tools\test.cmd` (expect: all passed, 0 failed; roughly 165 on Windows)
 4. `tools\run.cmd --fake` then `tools\run.cmd` (real Windows backend)
 
-## Next: 2B
-AppBar (reserve work area), watchdog with heartbeat, rescue hotkey, TaskbarCreated, crash-loop -> safe mode.
-Test in the VM FIRST (can break taskbar/work area).
+## Next: 2C
+Event-driven fullscreen/foreground detection (replace the 1 s poll), click-through of the transparent part of the window
+(`QWindow.setMask`) if the click test shows the problem, then 3A.
+
+## 2B things to verify on Windows (VIRTUAL MACHINE FIRST)
+Config file: `%LOCALAPPDATA%\DockIsland\config.json`. Logs: `...\DockIsland\logs\dockisland.log` and `watchdog.log`.
+1. `tools\test.cmd`: all passed (the `test_win32_layer.py` tests run for real).
+2. `tools\run.cmd`: island appears as before, a second `python` process (the watchdog) exists, `watchdog.log` says "rescue hotkey ... registered".
+3. Tray -> "Dành chỗ cho island (AppBar)": maximize any window: it must stop BELOW the island strip (48 px); untick: windows use the full screen again.
+4. Fixed mode on, then kill ONLY the app (`taskkill /f /im python.exe` kills both; to kill one use Task Manager -> Details): space is given back within ~2 s.
+5. Fixed mode on, press Ctrl+Alt+Shift+F12: app ends, space back, message box appears.
+6. Fixed mode on, `tools\run.cmd --simulate-hang`: after about 25 s the app is ended, space back, message box appears.
+7. Fixed mode on, kill BOTH processes (`taskkill /f /im python.exe`): does the reserved strip stay? Then `tools\run.cmd` (start recovery) or `tools\restore_taskbar.cmd confirm` must fix it. UNVERIFIED whether Windows drops the appbar by itself.
+8. Fixed mode on, restart Explorer (Task Manager -> Windows Explorer -> Restart): within ~3 s the strip is reserved again.
+9. DPI 125%: strip is about 60 px physical; island still centered. Second monitor: set `island.monitor` to "2": the strip moves with it, the first monitor is free again.
+10. Sleep/resume (VM: Machine -> Pause is not a sleep; use Windows sleep): clock correct after wake.
+11. Crash loop: `tools\run.cmd --safe` is not a crash. To test: start and `taskkill /f /im python.exe` three times within 5 minutes, start again: island shows CHẾ ĐỘ AN TOÀN.
 
 ## Rules (do not break these)
 - Journal: `record()` BEFORE the change, and if it raises, do NOT make the change. Undo handlers are idempotent
   (several actors may replay an entry). A failed undo keeps its entry; nobody deletes the whole file. Writers go through
   `Journal` (cross-process lock); the watchdog (2B) may read and undo, and clears through the same class.
 - Only one DockIsland per user (`SingleInstance`). Anything that starts another copy must pass `--wait-for-instance`.
-- 2B and MyDockFinder: this machine's taskbar is auto-hidden by MyDockFinder (work area == monitor). DockIsland must only
+- MyDockFinder: this machine's taskbar is auto-hidden by MyDockFinder (work area == monitor). DockIsland must only
   journal/restore taskbar state it changed itself; if auto-hide is already on, treat it as managed by another tool and do not
-  toggle it. The island is not an AppBar yet, so it overlaps maximized windows; AppBar vs MyDockFinder's work area is the
-  main 2B risk, test in the VM first.
+  toggle it. `island.mode` stays `floating` by default; `fixed` next to MyDockFinder's own bar is UNTESTED (the shell stacks
+  appbars on the same edge, ours should end up below theirs).
+- Anything that changes system state must be journaled by the process that changes it, and every undo handler must work from
+  the journal data alone (the watchdog, the next start and the restore script all run it).
 - Power use: no 1 s polling for things that change rarely. Fullscreen is still polled each second until 2C (event hook).
 
 ## Known issues / to verify on Windows
-- Window is a plain frameless tool window, NOT an AppBar yet (2B).
+- AppBar behaviour when the owning process is killed (does Explorer drop it?) is UNVERIFIED; the work-area fallback exists for it.
+- Watchdog `show_message` uses a blocking MessageBox: the watchdog stays until the user clicks OK (everything is already released by then).
 - Fullscreen: SHQueryUserNotificationState polled every second; QUNS=2 appears for ~1 s whenever a window is activated/maximized (taskbar hidden by MyDockFinder), so the island hides only after 2 consecutive polls (fixed after the user's log of 2026-12-05); replaced by an event hook in 2C.
 - Transparent background on Windows (D3D11) unverified: if the pill has a black/white box, report it.
 - `restore_taskbar.ps1`: journal logic is tested (dry run); killing processes, the registry write and the Explorer restart

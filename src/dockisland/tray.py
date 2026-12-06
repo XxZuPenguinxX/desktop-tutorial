@@ -26,14 +26,25 @@ def make_icon() -> QIcon:
 
 
 def build_menu(lang: str, on_report: Callable, on_restart: Callable, on_safe: Callable,
-               on_quit: Callable) -> QMenu:
-    """One menu shared by the tray icon and the island's right-click."""
+               on_quit: Callable, on_fixed: Callable[[bool], None] | None = None,
+               fixed_checked: bool = False) -> QMenu:
+    """One menu shared by the tray icon and the island's right-click.
+    on_fixed (optional): adds a checkbox "reserve space for the island"; it receives the new state."""
     menu = QMenu()
-    for key, cb in (("tray_report", on_report), ("tray_restart", on_restart),
-                    ("tray_safe", on_safe), ("tray_quit", on_quit)):
+    items: list[tuple[str, Callable]] = [("tray_report", on_report), ("tray_restart", on_restart),
+                                         ("tray_safe", on_safe)]
+    if on_fixed is not None:
+        items.append(("tray_fixed", on_fixed))
+    items.append(("tray_quit", on_quit))
+    for key, cb in items:
         act = QAction(i18n.tr(lang, key), menu)
         act.setObjectName(key)
-        act.triggered.connect(cb)
+        if key == "tray_fixed":
+            act.setCheckable(True)
+            act.setChecked(fixed_checked)
+            act.triggered.connect(lambda checked, cb=cb: cb(bool(checked)))   # always hand over the new state
+        else:
+            act.triggered.connect(cb)
         menu.addAction(act)
     return menu
 

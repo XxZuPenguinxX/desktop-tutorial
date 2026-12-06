@@ -2,8 +2,9 @@
 # Run it through restore_taskbar.cmd. Options (any order):
 #   autohide  also force taskbar auto-hide OFF
 #   confirm   ask "y/N" first (used by the desktop shortcut so a double-click cannot do it by accident)
+# Journal entries it understands: taskbar_autohide (registry byte) and appbar (work area reserved by the watchdog).
 # Environment (for tests): DOCKISLAND_DATA_DIR overrides the data folder,
-#   DOCKISLAND_RESTORE_DRYRUN=1 changes nothing outside the data folder (no kill, registry or Explorer).
+#   DOCKISLAND_RESTORE_DRYRUN=1 changes nothing outside the data folder (no kill, registry, work area or Explorer).
 #
 # Rules this script follows (same as journal.py):
 #  - it never deletes the journal unless EVERY entry was undone; failed or unknown entries stay;
@@ -59,6 +60,63 @@ function Set-AutoHideByte([byte]$value) {
     Set-ItemProperty -Path $regKey -Name Settings -Value $v -ErrorAction Stop
 }
 
+# AppBar entries: put the work area back by hand (the app and the watchdog were just stopped, so nobody else will).
+# The Windows API helpers are compiled even in a dry run, so a typo in them is caught by the tests, not by a user in trouble.
+$script:nativeReady = $false
+function Initialize-Native {
+    if ($script:nativeReady) { return $true }
+    try {
+        Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
+        Add-Type -ErrorAction Stop -Namespace DockIsland -Name Native -MemberDefinition @'
+[StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+[DllImport("user32.dll", SetLastError = true)] public static extern bool SystemParametersInfo(uint action, uint param, ref RECT rect, uint flags);
+[DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr context);
+'@
+        try { [void][DockIsland.Native]::SetProcessDpiAwarenessContext([IntPtr](-4)) } catch { }   # real pixels, not scaled ones
+        $script:nativeReady = $true
+    } catch {
+        Write-Host "  could not load the Windows API helpers: $_"
+        return $false
+    }
+    return $true
+}
+
+function Restore-AppBar($d) {
+    # Same rule as geometry.workarea_to_restore(): only a work area that still looks like OUR reservation is touched.
+    try {
+        $o = @($d.orig | ForEach-Object { [int]$_ })
+        $edge = "$($d.edge)"
+        $t = [int]$d.thickness
+        $name = "$($d.monitor)"
+        if ($o.Count -ne 4 -or @('top', 'bottom', 'left', 'right') -notcontains $edge) { throw 'malformed' }
+    } catch {
+        Write-Host '  appbar entry is malformed; dropping it'
+        return $true
+    }
+    if (-not (Initialize-Native)) { return $false }
+    $scr = [System.Windows.Forms.Screen]::AllScreens | Where-Object { $_.DeviceName -eq $name } | Select-Object -First 1
+    if (-not $scr) { Write-Host "  monitor $name is not connected; nothing to restore"; return $true }
+    $wa = $scr.WorkingArea
+    $ox = $o[0]; $oy = $o[1]; $ow = $o[2]; $oh = $o[3]
+    $shrunk = $false
+    switch ($edge) {
+        'top'    { $shrunk = ($oy -lt $wa.Y) -and ($wa.Y -le ($oy + $t)) }
+        'bottom' { $shrunk = (($oy + $oh - $t) -le ($wa.Y + $wa.Height)) -and (($wa.Y + $wa.Height) -lt ($oy + $oh)) }
+        'left'   { $shrunk = ($ox -lt $wa.X) -and ($wa.X -le ($ox + $t)) }
+        'right'  { $shrunk = (($ox + $ow - $t) -le ($wa.X + $wa.Width)) -and (($wa.X + $wa.Width) -lt ($ox + $ow)) }
+    }
+    if (-not $shrunk) { Write-Host "  work area on $name is already normal"; return $true }
+    if ($dry) { Write-Host "  (dry run) would restore the work area on $name to $ox,$oy ${ow}x$oh"; return $true }
+    $rc = [DockIsland.Native+RECT]::new()
+    $rc.Left = $ox; $rc.Top = $oy; $rc.Right = $ox + $ow; $rc.Bottom = $oy + $oh
+    if ([DockIsland.Native]::SystemParametersInfo(0x2F, 0, [ref]$rc, 0x2)) {   # SPI_SETWORKAREA, SPIF_SENDCHANGE
+        Write-Host "  work area on $name restored"
+        return $true
+    }
+    Write-Host '  FAILED to restore the work area'
+    return $false
+}
+
 $exitCode = 0
 if (Test-Path $journalPath) {
     Write-Host '[2/4] Undoing changes recorded in the journal...'
@@ -85,6 +143,8 @@ if (Test-Path $journalPath) {
                 Write-Host "  FAILED to restore taskbar_autohide: $_"
                 $allHandled = $false
             }
+        } elseif ($e.kind -eq 'appbar') {
+            if ([bool](Restore-AppBar $e.data)) { Write-Host '  appbar entry handled' } else { $allHandled = $false }
         } else {
             Write-Host ("  entry '" + $e.kind + "' is not handled by this script: kept for DockIsland to undo on its next start")
             $allHandled = $false

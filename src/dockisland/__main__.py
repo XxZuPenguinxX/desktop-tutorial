@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 from . import __version__
-from . import crash
+from . import crash, crashloop
 from .config import Config
 from .journal import Journal, recover
 from .lock import SingleInstance
@@ -23,6 +23,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--diagnose", action="store_true", help="write a diagnostic zip and exit")
     p.add_argument("--config", type=Path, help="config file path (default: LOCALAPPDATA\\DockIsland\\config.json)")
     p.add_argument("--simulate-crash", action="store_true", help="test: write a journal entry, then die after 1.5 s")
+    p.add_argument("--simulate-hang", action="store_true",
+                   help="test: freeze the UI 3 s after start; the watchdog must end the process")
     p.add_argument("--wait-for-instance", type=float, default=0.0, metavar="SECONDS",
                    help="(internal) wait this long for a previous instance to exit; used by Restart")
     p.add_argument("--debug", action="store_true")
@@ -57,10 +59,17 @@ def main(argv: list[str] | None = None) -> int:
         if recovered:
             log.warning("recovered %d pending change(s) from a previous run", recovered)
 
-        safe = args.safe or backend.shift_held()
+        # three starts in a row that never ended cleanly = something in our setup is crashing us: go safe once
+        loop = False
+        if backend.name != "fake" and not (args.simulate_crash or args.simulate_hang):
+            try:
+                loop = crashloop.register_start(data_dir())
+            except Exception:  # noqa: BLE001  (a safety net must never be the thing that stops the app from starting)
+                log.exception("crash-loop guard failed; continuing normally")
+        safe = args.safe or backend.shift_held() or loop
         cfg = Config(config_path, read_only=safe)
         if safe:
-            log.warning("SAFE MODE: ignoring config file, not writing settings")
+            log.warning("SAFE MODE%s: ignoring config file, not writing settings", " (crash loop)" if loop else "")
         else:
             cfg.load()
             if cfg.load_error:
@@ -68,7 +77,13 @@ def main(argv: list[str] | None = None) -> int:
         log.info("DockIsland %s, backend=%s", __version__, backend.name)
         from .app import run  # import Qt lazily so --version/--diagnose stay fast
 
-        return run(backend, cfg, safe, journal, args.simulate_crash, argv if argv is not None else sys.argv[1:])
+        code = run(backend, cfg, safe, journal, args.simulate_crash, argv if argv is not None else sys.argv[1:],
+                   simulate_hang=args.simulate_hang)
+        try:
+            crashloop.mark_clean_exit(data_dir())   # reached only when the Qt loop ended normally
+        except Exception:  # noqa: BLE001
+            log.exception("could not mark the clean exit")
+        return code
     finally:
         instance.release()
 

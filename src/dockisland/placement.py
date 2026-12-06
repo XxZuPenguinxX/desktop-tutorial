@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 
-from PySide6.QtCore import QObject, QRect, QTimer
+from PySide6.QtCore import QObject, QRect, QTimer, Signal
 
 log = logging.getLogger(__name__)
 
@@ -45,10 +45,14 @@ def compute_position(screen: ScreenInfo, win_w: int, win_h: int, top_margin: int
 
 class IslandPlacer(QObject):
     """Keeps the island window on the chosen screen. Re-places on monitor plug/unplug, resolution or
-    DPI change (debounced: Windows sends bursts of these events)."""
+    DPI change (debounced: Windows sends bursts of these events).
+    `placed` fires after every placement with the screen name (same name as the Windows monitor id)."""
+
+    placed = Signal(str)
 
     def __init__(self, app, window, config, debounce_ms: int = 250, parent: QObject | None = None) -> None:
         super().__init__(parent)
+        self.current_screen = ""
         self._app, self._win, self._cfg = app, window, config
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
@@ -89,3 +93,5 @@ class IslandPlacer(QObject):
         self._win.setGeometry(QRect(x, y, w, h))
         log.info("island placed on %s at (%d,%d) size %dx%d; screen %dx%d at (%d,%d) dpr=%s",
                  info.name or "?", x, y, w, h, info.w, info.h, info.x, info.y, qscreen.devicePixelRatio())
+        self.current_screen = info.name
+        self.placed.emit(info.name)

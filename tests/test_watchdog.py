@@ -6,8 +6,6 @@ import sys
 import threading
 import time
 
-import pytest
-
 from dockisland import watchdog as wd
 from dockisland.watchdog import FakeOs, Inbox, WatchdogCore
 
