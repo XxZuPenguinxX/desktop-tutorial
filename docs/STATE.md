@@ -54,7 +54,7 @@
 ## How to run (Windows)
 1. `git fetch`, then `git checkout phase-2c` and `git pull` (after the PRs are merged: `main`)
 2. `tools\setup_dev.cmd` (creates .venv, installs deps)
-3. `tools\test.cmd` (expect: all passed, 0 failed; roughly 200 on Windows)
+3. `tools\test.cmd` (expect: all passed, 0 failed; CI shows 215 passed, 3 skipped)
 4. `tools\run.cmd --fake` then `tools\run.cmd` (real Windows backend)
 
 ## Next: 3A
