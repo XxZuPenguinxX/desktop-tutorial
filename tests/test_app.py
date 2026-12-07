@@ -131,19 +131,25 @@ def test_fake_backend_records_overlay_window():
     assert fb.overlay_windows == [7]
 
 
-def test_fullscreen_needs_two_polls_to_hide_but_shows_at_once(qapp, tmp_path):
+def test_fullscreen_must_hold_before_hiding_but_shows_at_once(qapp, tmp_path):
+    clock = [100.0]
     fb = FakeBackend()
-    br = Bridge(fb, make_cfg(tmp_path))
+    br = Bridge(fb, make_cfg(tmp_path), monotonic=lambda: clock[0])
     fb.set_fullscreen(True)
     br._tick_fullscreen()
-    assert not br.fullscreen  # one-second blip while a window is activated/maximized
+    assert not br.fullscreen              # one-second blip while a window is activated/maximized
+    clock[0] += 0.5
     fb.set_fullscreen(False)
     br._tick_fullscreen()
+    clock[0] += 0.1
     fb.set_fullscreen(True)
     br._tick_fullscreen()
-    assert not br.fullscreen  # the blip ended in between: the count starts again
-    br._tick_fullscreen()
-    assert br.fullscreen
-    fb.set_fullscreen(False)
+    clock[0] += 1.0                       # the blip ended in between: the clock started again 1.0 s ago
     br._tick_fullscreen()
     assert not br.fullscreen
+    clock[0] += 0.4
+    br._tick_fullscreen()
+    assert br.fullscreen                  # held for 1.4 s
+    fb.set_fullscreen(False)
+    br._tick_fullscreen()
+    assert not br.fullscreen              # leaving fullscreen shows the island at once

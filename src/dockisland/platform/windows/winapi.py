@@ -20,6 +20,8 @@ shcore = ctypes.WinDLL("shcore", use_last_error=True)
 LONG_PTR = ctypes.c_ssize_t
 LRESULT = ctypes.c_ssize_t
 WNDPROC = ctypes.WINFUNCTYPE(LRESULT, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+WINEVENTPROC = ctypes.WINFUNCTYPE(None, wintypes.HANDLE, wintypes.DWORD, wintypes.HWND, wintypes.LONG,
+                                  wintypes.LONG, wintypes.DWORD, wintypes.DWORD)
 
 # ---- structures
 class MONITORINFOEXW(ctypes.Structure):
@@ -100,6 +102,10 @@ LWA_ALPHA = 0x2
 SW_HIDE, SW_SHOWNOACTIVATE = 0, 4
 PM_REMOVE = 0x1
 QS_ALLINPUT = 0x4FF
+# WinEvent hooks
+EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND = 0x3, 0x16, 0x17
+EVENT_OBJECT_LOCATIONCHANGE = 0x800B
+WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS = 0x0, 0x2
 # appbars
 ABM_NEW, ABM_REMOVE, ABM_QUERYPOS, ABM_SETPOS = 0, 1, 2, 3
 ABN_POSCHANGED = 1
@@ -123,6 +129,8 @@ EnumDisplayMonitors = _decl(user32.EnumDisplayMonitors,
                             wintypes.BOOL)
 GetMonitorInfoW = _decl(user32.GetMonitorInfoW, [wintypes.HMONITOR, ctypes.POINTER(MONITORINFOEXW)], wintypes.BOOL)
 GetForegroundWindow = _decl(user32.GetForegroundWindow, [], wintypes.HWND)
+GetWindowThreadProcessId = _decl(user32.GetWindowThreadProcessId,
+                                 [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)], wintypes.DWORD)
 GetWindowRect = _decl(user32.GetWindowRect, [wintypes.HWND, ctypes.POINTER(wintypes.RECT)], wintypes.BOOL)
 GetWindowLongPtrW = _decl(user32.GetWindowLongPtrW, [wintypes.HWND, ctypes.c_int], LONG_PTR)
 SetWindowLongPtrW = _decl(user32.SetWindowLongPtrW, [wintypes.HWND, ctypes.c_int, LONG_PTR], LONG_PTR)
@@ -164,6 +172,11 @@ MsgWaitForMultipleObjects = _decl(user32.MsgWaitForMultipleObjects,
                                    wintypes.DWORD, wintypes.DWORD], wintypes.DWORD)
 SystemParametersInfoW = _decl(user32.SystemParametersInfoW,
                               [wintypes.UINT, wintypes.UINT, ctypes.c_void_p, wintypes.UINT], wintypes.BOOL)
+SetWinEventHook = _decl(user32.SetWinEventHook,
+                        [wintypes.DWORD, wintypes.DWORD, wintypes.HMODULE, WINEVENTPROC, wintypes.DWORD,
+                         wintypes.DWORD, wintypes.DWORD], wintypes.HANDLE)
+UnhookWinEvent = _decl(user32.UnhookWinEvent, [wintypes.HANDLE], wintypes.BOOL)
+LockWorkStation = _decl(user32.LockWorkStation, [], wintypes.BOOL)
 MessageBoxW = _decl(user32.MessageBoxW, [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.UINT],
                     ctypes.c_int)
 
@@ -185,6 +198,11 @@ CreateEventW = _decl(kernel32.CreateEventW, [ctypes.c_void_p, wintypes.BOOL, win
                      wintypes.HANDLE)
 SetEvent = _decl(kernel32.SetEvent, [wintypes.HANDLE], wintypes.BOOL)
 SHAppBarMessage = _decl(shell32.SHAppBarMessage, [wintypes.DWORD, ctypes.POINTER(APPBARDATA)], ctypes.c_size_t)
+
+
+powrprof = ctypes.WinDLL("powrprof", use_last_error=True)
+SetSuspendState = _decl(powrprof.SetSuspendState, [wintypes.BOOLEAN, wintypes.BOOLEAN, wintypes.BOOLEAN],
+                        wintypes.BOOLEAN)
 
 
 def set_dpi_aware() -> None:

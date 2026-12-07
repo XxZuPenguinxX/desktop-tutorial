@@ -1,7 +1,8 @@
 import QtQuick
 import QtQuick.Window
 
-// Frameless overlay window. Python (IslandPlacer) decides the screen and position; AppBar arrives in 2B.
+// Frameless overlay window. Python (IslandPlacer) decides the screen and position; the AppBar (if enabled)
+// is owned by the watchdog process. Hidden while an app is fullscreen (bridge.fullscreen).
 Window {
     id: win
     objectName: "mainWindow"

@@ -19,6 +19,8 @@ from .journal import Journal
 from .placement import IslandPlacer
 from .paths import qml_dir
 from .platform import PlatformBackend
+from .power import run_power
+from .sigwake import SignalWake
 from .supervisor import Supervisor
 from .theme import ThemeTokens
 
@@ -95,8 +97,15 @@ def run(backend: PlatformBackend, config: Config, safe_mode: bool = False, journ
         simulate_crash: bool = False, argv: list[str] | None = None, simulate_hang: bool = False) -> int:
     os.environ.setdefault("QT_LOGGING_RULES", "qt.text.font.db=false")  # Qt no longer ships fonts; Windows has its own
     app = QApplication(sys.argv)
-    # Ctrl+C quits cleanly (Python handles the signal on the next 1 s bridge tick)
+    # Ctrl+C quits cleanly. SignalWake wakes Qt when the signal arrives; if that cannot be set up, a 1 s timer
+    # keeps the interpreter running Python code so the handler still gets its turn.
     signal.signal(signal.SIGINT, lambda *_: app.quit())
+    sigwake = SignalWake()
+    if not sigwake.start():
+        pump = QTimer(app)
+        pump.setInterval(1000)
+        pump.timeout.connect(lambda: None)
+        pump.start()
     app.setApplicationName("DockIsland")
     app.setQuitOnLastWindowClosed(False)
     svc = build_engine(app, backend, config, safe_mode)
@@ -105,7 +114,7 @@ def run(backend: PlatformBackend, config: Config, safe_mode: bool = False, journ
 
     from .report import run_report
     from PySide6.QtGui import QCursor
-    from .tray import build_menu, setup_tray
+    from .tray import build_menu, confirm_power, setup_tray
 
     def restart(safe: bool) -> None:
         spawn_self(argv, safe, fake=backend.name == "fake")  # the lock is released when this process exits
@@ -127,10 +136,13 @@ def run(backend: PlatformBackend, config: Config, safe_mode: bool = False, journ
     def set_fixed(checked: bool) -> None:
         svc.cfgsvc.set("island.mode", "fixed" if checked else "floating")
 
+    def on_power(kind: str) -> None:
+        run_power(kind, backend, lambda k: confirm_power(config.get("language"), k))
+
     menu = build_menu(config.get("language"), lambda: run_report(backend, config.path),
                       lambda: restart(False), lambda: restart(True), app.quit,
                       on_fixed=set_fixed if (sup is not None and not safe_mode) else None,
-                      fixed_checked=config.get("island.mode") == "fixed")
+                      fixed_checked=config.get("island.mode") == "fixed", on_power=on_power)
 
     def sync_menu() -> None:  # the file may have been edited by hand
         act = menu.findChild(QAction, "tray_fixed")
@@ -176,7 +188,11 @@ def run(backend: PlatformBackend, config: Config, safe_mode: bool = False, journ
         QTimer.singleShot(3000, lambda: time.sleep(3600))
     log.info("started with backend=%s safe=%s tray=%s", backend.name, safe_mode, tray is not None)
     code = app.exec()
-    backend.stop_system_events()
+    for step in (svc.bridge.stop, backend.stop_system_events, sigwake.stop):
+        try:                                   # one failing step must not skip releasing the AppBar below
+            step()
+        except Exception:  # noqa: BLE001
+            log.exception("shutdown step failed: %s", getattr(step, "__qualname__", step))
     if sup is not None:
         sup.shutdown()
     if tray is not None:

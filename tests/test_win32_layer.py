@@ -168,3 +168,68 @@ def test_real_appbar_cycle(tmp_path):
     finally:
         ctl.release()
         win.destroy()
+
+
+def test_foreground_hooks_install_filter_and_remove():
+    from dockisland.platform.windows.winevents import ForegroundHooks
+
+    calls = []
+    hooks = ForegroundHooks(lambda: calls.append("event"))
+    try:
+        assert hooks.active
+        fg = hooks._foreground
+        hooks._callback = lambda: 1 / 0
+        hooks._on_event(0, w.EVENT_SYSTEM_MINIMIZESTART, 0, 0, 0, 0, 0)       # a failing handler must not raise
+        hooks._callback = lambda: calls.append("event")
+        hooks._on_event(0, w.EVENT_OBJECT_LOCATIONCHANGE, 0x1234, 0, 0, 0, 0)  # not the foreground window
+        hooks._on_event(0, w.EVENT_OBJECT_LOCATIONCHANGE, fg or 0x1234, -8, 0, 0, 0)  # the caret
+        assert calls == []
+        hooks._on_event(0, w.EVENT_SYSTEM_MINIMIZEEND, 0, 0, 0, 0, 0)
+        assert calls == ["event"]
+        if fg:
+            hooks._on_event(0, w.EVENT_OBJECT_LOCATIONCHANGE, fg, 0, 0, 0, 0)  # the foreground window itself
+            assert calls == ["event", "event"]
+    finally:
+        hooks.close()
+    assert not hooks.active and not hooks._location_hook
+    hooks._on_event(0, w.EVENT_SYSTEM_MINIMIZEEND, 0, 0, 0, 0, 0)              # a late queued event after close
+    assert calls == ["event"] or calls == ["event", "event"]                   # ... reaches nobody
+    n = len(calls)
+    hooks._on_event(0, w.EVENT_SYSTEM_MINIMIZEEND, 0, 0, 0, 0, 0)
+    assert len(calls) == n
+    hooks.close()                                                              # closing twice is harmless
+
+
+def test_backend_foreground_events_start_and_stop():
+    backend = WindowsBackend()
+    assert backend.start_foreground_events(lambda: None) is True
+    assert backend.start_foreground_events(lambda: None) is True              # second start: still one set of hooks
+    backend.stop_foreground_events()
+    backend.stop_foreground_events()
+
+
+def test_power_actions_call_the_right_things_without_running_them(monkeypatch):
+    """Everything is replaced by a recorder: this test must never sleep, lock or shut down the machine."""
+    import threading
+
+    import dockisland.platform.windows as winmod
+
+    backend = WindowsBackend()
+    launched = []
+    monkeypatch.setattr(winmod.subprocess, "Popen", lambda args, **kw: launched.append((args, kw)))
+    assert backend.power_action("restart") and backend.power_action("shutdown") and backend.power_action("signout")
+    assert [a[1:] for a, _ in launched] == [["/r", "/t", "0"], ["/s", "/t", "0"], ["/l"]]
+    assert all(a[0].lower().endswith("shutdown.exe") and os.path.isabs(a[0]) for a, _ in launched)
+    assert all(kw["creationflags"] == 0x08000000 for _, kw in launched)
+
+    locked = []
+    monkeypatch.setattr(winmod.w, "LockWorkStation", lambda: locked.append(1) or 1)
+    assert backend.power_action("lock") and locked == [1]
+
+    done, seen = threading.Event(), []
+    monkeypatch.setattr(winmod.w, "SetSuspendState", lambda *a: (seen.append(a), done.set()))
+    assert backend.power_action("sleep")
+    assert done.wait(5) and seen == [(False, False, False)]
+
+    assert backend.power_action("format-disk") is False
+    assert len(launched) == 3

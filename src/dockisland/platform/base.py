@@ -62,3 +62,15 @@ class PlatformBackend(ABC):
         Call on the GUI thread; the callback runs on it too."""
 
     def stop_system_events(self) -> None: ...
+
+    def start_foreground_events(self, callback: Callable[[], None]) -> bool:
+        """Call `callback` (GUI thread) whenever the foreground window changes, is minimized/restored or resized,
+        so fullscreen checks do not need a fast poll. Returns False when events are not available (the caller
+        then polls faster)."""
+        return False
+
+    def stop_foreground_events(self) -> None: ...
+
+    def power_action(self, kind: str) -> bool:
+        """kind: sleep | lock | restart | shutdown | signout (see power.py). True = started."""
+        return False

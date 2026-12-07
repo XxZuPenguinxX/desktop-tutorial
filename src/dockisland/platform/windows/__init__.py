@@ -1,9 +1,13 @@
-"""Windows backend (ctypes). Phase 2A: read-only queries + island window styles; no taskbar changes."""
+"""Windows backend (ctypes): read-only queries, island window styles, system/foreground events, power actions.
+Taskbar changes (AppBar) live in appbar.py and run in the watchdog process."""
 from __future__ import annotations
 
 import ctypes
 import logging
+import os
+import subprocess
 import sys
+import threading
 from ctypes import wintypes
 from typing import Callable, Optional
 
@@ -124,6 +128,50 @@ class WindowsBackend(PlatformBackend):
         win, self._events_window = self._events_window, None
         if win is not None:
             win.destroy()
+
+    # ---- foreground events (GUI thread)
+    _fg_hooks = None
+
+    def start_foreground_events(self, callback: Callable[[], None]) -> bool:
+        from .winevents import ForegroundHooks
+
+        if self._fg_hooks is None:
+            hooks = ForegroundHooks(callback)
+            if hooks.active:
+                self._fg_hooks = hooks
+            else:
+                hooks.close()
+            log.info("foreground event hooks: %s", "on" if hooks.active else "unavailable (polling only)")
+        return self._fg_hooks is not None
+
+    def stop_foreground_events(self) -> None:
+        hooks, self._fg_hooks = self._fg_hooks, None
+        if hooks is not None:
+            hooks.close()
+
+    # ---- power
+    def power_action(self, kind: str) -> bool:
+        from ...power import shutdown_args
+
+        if kind == "lock":
+            return w.check("LockWorkStation", w.LockWorkStation())
+        if kind == "sleep":
+            # SetSuspendState returns only after the PC has woken up again, so it must not block the GUI thread
+            # (the watchdog would count the missing heartbeats). Sleep, not hibernate; not forced.
+            threading.Thread(target=w.SetSuspendState, args=(False, False, False), daemon=True,
+                             name="dockisland-sleep").start()
+            return True
+        args = shutdown_args(kind)
+        if args is None:
+            log.error("unknown power action %r", kind)
+            return False
+        args[0] = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "shutdown.exe")
+        try:
+            subprocess.Popen(args, creationflags=0x08000000)       # CREATE_NO_WINDOW  # noqa: S603
+        except OSError as e:
+            log.error("power action %s failed: %s", kind, e)
+            return False
+        return True
 
     # ---- island window
     def prepare_overlay_window(self, hwnd: int) -> str:

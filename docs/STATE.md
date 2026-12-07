@@ -1,6 +1,17 @@
 # STATE (handoff between sessions)
 
 ## Done
+- 2C: **fullscreen by events** (`platform/windows/winevents.py`, pure filter in `foreground.py`): SetWinEventHook for foreground
+  change + minimize/restore, plus one location hook aimed at the foreground window's thread (F11 / video fullscreen resize the
+  window in place). `Bridge.foreground_changed` -> one check 150 ms later (a burst = one check) -> a second look 1.3 s later.
+  The island hides only after "fullscreen" has held 1.3 s (shell blips ~1 s), shows at once when it ends. The 1 s poll is now a
+  5 s safety net; if the hooks cannot be installed (or raise) the bridge polls every 1 s like before. The root signal is still
+  SHQueryUserNotificationState (no window-geometry guess: with the taskbar hidden, frameless maximized apps would count as games).
+  **Power menu** (right-click island / tray -> "Nguồn"): Ngủ, Khóa máy, Khởi động lại..., Tắt máy..., Đăng xuất... (`power.py`,
+  `backend.power_action`); the last three ask first (default "Hủy"), `shutdown.exe` is never forced (`/f`), sleep runs on its own
+  thread (SetSuspendState returns only after wake-up). **Ctrl+C** no longer needs a polling timer (`sigwake.py`: wakeup socket +
+  QSocketNotifier; falls back to a 1 s timer). Shutdown steps are each guarded so the AppBar is always released.
+  Not in 2C (nothing to attach them to yet): global in-app hotkeys, async panel loading -> 3A+. Click-through mask: waiting for the click test.
 - 2B: **watchdog** (`watchdog.py`, separate process, no Qt): the app sends a heartbeat every 2 s on its stdin; no heartbeat for
   `watchdog.hung_seconds` (default 20, min 10) = app frozen -> the watchdog ends it; end of the pipe / dead process = app gone;
   a PC sleep is not a hang (it re-arms when its own ticks are far apart). In every case it gives the AppBar space back and
@@ -41,14 +52,24 @@
 - Phase 1A never changes the taskbar, work area, or registry.
 
 ## How to run (Windows)
-1. `git fetch`, then `git checkout phase-2b` and `git pull` (after the PRs are merged: `main`)
+1. `git fetch`, then `git checkout phase-2c` and `git pull` (after the PRs are merged: `main`)
 2. `tools\setup_dev.cmd` (creates .venv, installs deps)
-3. `tools\test.cmd` (expect: all passed, 0 failed; roughly 165 on Windows)
+3. `tools\test.cmd` (expect: all passed, 0 failed; roughly 200 on Windows)
 4. `tools\run.cmd --fake` then `tools\run.cmd` (real Windows backend)
 
-## Next: 2C
-Event-driven fullscreen/foreground detection (replace the 1 s poll), click-through of the transparent part of the window
-(`QWindow.setMask`) if the click test shows the problem, then 3A.
+## Next: 3A
+Media / now-playing panel (see the roadmap doc). Waiting on the user: 2B VM tests, 2C tests below, the click test beside the pill
+(decides the `QWindow.setMask` work), repo rename, PR #2. Later: per-monitor fullscreen check (a game on monitor 2 hides the island on monitor 1 today).
+
+## 2C things to verify on Windows (VM for the power menu, real machine for smoothness)
+1. `tools\test.cmd`: all passed. `dockisland.log` has "foreground event hooks: on" after start.
+2. YouTube in Chrome: the player's fullscreen button, then Esc; also F11. Island hides about 1.5 s after entering, shows at once on leaving.
+3. Alt-Tab / open and maximize windows quickly: the island must not flicker. Log lines `fullscreen -> True/False (QUNS=.., class=.., title=..)` tell what happened.
+4. A real game (fullscreen and borderless): island hides? If not, send the `fullscreen -> ...` log lines and the game name.
+5. Idle: Task Manager shows python.exe at 0 % CPU with the island visible.
+6. Right-click the island -> Nguồn: Khóa máy locks; Khởi động lại.../Tắt máy.../Đăng xuất... ask first (Hủy is the default; press it for each);
+   test the real ones only in the VM. Ngủ: save your work first.
+7. `tools\run.cmd` in cmd, press Ctrl+C: it must exit at once (under 1 s).
 
 ## 2B things to verify on Windows (VIRTUAL MACHINE FIRST)
 Config file: `%LOCALAPPDATA%\DockIsland\config.json`. Logs: `...\DockIsland\logs\dockisland.log` and `watchdog.log`.
@@ -81,12 +102,12 @@ Config file: `%LOCALAPPDATA%\DockIsland\config.json`. Logs: `...\DockIsland\logs
 - Changing `rescue.hotkey` or `watchdog.*` needs a restart (the watchdog reads them once at start); `island.mode` and `island.reserve_height` apply live.
 - AppBar behaviour when the owning process is killed (does Explorer drop it?) is UNVERIFIED; the work-area fallback exists for it.
 - Watchdog `show_message` uses a blocking MessageBox: the watchdog stays until the user clicks OK (everything is already released by then).
-- Fullscreen: SHQueryUserNotificationState polled every second; QUNS=2 appears for ~1 s whenever a window is activated/maximized (taskbar hidden by MyDockFinder), so the island hides only after 2 consecutive polls (fixed after the user's log of 2026-12-05); replaced by an event hook in 2C.
+- Fullscreen: QUNS=2 appears for ~1 s whenever a window is activated/maximized (taskbar hidden by MyDockFinder), so the island hides only after 1.3 s of it (user's log of 2026-12-05). Events come from WinEvent hooks (2C); UNVERIFIED on a real desktop: delivery from elevated windows, F11 on the same window, borderless games. A game on another monitor hides the island too.
 - Transparent background on Windows (D3D11) unverified: if the pill has a black/white box, report it.
 - `restore_taskbar.ps1`: journal logic is tested (dry run); killing processes, the registry write and the Explorer restart
   are NOT tested on real Windows. Try it in the VM first: `tools\restore_taskbar.cmd confirm`, then with the app running.
-- Transparent part of the 420x120 window may swallow clicks (D3D11 translucent windows are not always click-through). Test: click a browser tab strip / title bar just beside the pill, inside x 750..1170, y 8..128. If blocked: fix in 2B with `QWindow.setMask` (pill region) or a window sized to the pill.
-- Clock can be up to 60 s stale after sleep/resume or a manual time change; fixed in 2C with WM_POWERBROADCAST / WM_TIMECHANGE.
+- Transparent part of the 420x120 window may swallow clicks (D3D11 translucent windows are not always click-through). Test: click a browser tab strip / title bar just beside the pill, inside x 750..1170, y 8..128. If blocked: fix with `QWindow.setMask` (pill region) or a window sized to the pill.
+- Clock after sleep/resume or a manual time change is refreshed by WM_POWERBROADCAST / WM_TIMECHANGE (2B; unverified on a real sleep).
 - Windows-only code paths of `lock.py` (msvcrt) are exercised by CI on windows-latest, not locally.
 
 ## Review fixes: things to verify on Windows
